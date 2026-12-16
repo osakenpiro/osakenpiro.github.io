@@ -17,12 +17,12 @@
       "source_path": "asobiba/index.html",
       "commercial_relation": "none",
       "source": "seed",
-      "state": "watch",
+      "state": "active",
       "first_seen_at": "2026-10-09",
       "last_checked_at": "2026-12-16",
-      "last_success_at": "2026-12-14",
-      "failures": 1,
-      "reason": "HTTP 503 / 連続失敗 1 回"
+      "last_success_at": "2026-12-16",
+      "failures": 0,
+      "reason": "HTTP 200確認"
     },
     {
       "id": "buntai-hakari",
