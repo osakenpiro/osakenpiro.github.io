@@ -382,7 +382,14 @@ function loadMeta(){
             best:m.best||0, deepest:m.deepest||0, burned:m.burned||{}, seen:m.seen||{}};
   }catch(e){ return {humus:0,runs:0,dawns:0,best:0,deepest:0,burned:{},seen:{}}; }
 }
-function saveMeta(){ try{ localStorage.setItem(SAVE,JSON.stringify(META)); }catch(e){} }
+function saveMeta(){ try{ ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(SAVE,JSON.stringify(META)); }catch(e){} }
 let META=loadMeta();
 
 /* ------------------------- 事象バス（3D層と音層が購読する） ------------------------- */
@@ -423,7 +430,7 @@ function newRun(honki){
   const pick=KOKU.slice().sort(()=>S.rng()-0.5).slice(0,2).sort((a,b)=>a.at-b.at);
   S.kokuQueue=pick.map(k=>({...k}));
   for(let i=0;i<C['【手札】'];i++) S.hand.push(mkSeed());
-  META.runs++; META.deepest=Math.max(META.deepest,honki); saveMeta();
+  META=loadMeta(); META.runs++; META.deepest=Math.max(META.deepest,honki); saveMeta();
   say('火を入れた。夜のふかさ '+honki.toFixed(1)+'／薪 '+S.pile0+'束。','good');
   emit('reset',S); emit('sync',S);
   return S;
@@ -812,6 +819,7 @@ $('#btn-closeledger').onclick=()=>{ closeAll(); if(!K.S||K.S.over) toTitle(); el
 $('#btn-wait').onclick=()=>{ A.resume(); K.wait(); };
 
 addEventListener('keydown',e=>{
+  if(e.target.closest?.('button,a,input') && (e.key==='Enter'||e.key===' ')){if(e.repeat)e.preventDefault();return;}
   const anyOv=[el.ovTitle,el.ovRes,el.ovMenu,el.ovLed].some(o=>o.classList.contains('on'));
   if(e.key==='d'||e.key==='D'){ el.dbg.classList.toggle('on'); return; }
   if(e.key==='m'||e.key==='M'){ const m=A.toggle(); el.toast.textContent=m?'音を切った':'音を戻した'; return; }
