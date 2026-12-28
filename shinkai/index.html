@@ -175,6 +175,7 @@ svg.radar{width:min(420px,92vw);height:auto}
 
 <script>
 "use strict";
+try{ localStorage.removeItem("shinkai:last"); }catch(e){}
 /* ============ axes & content ============ */
 const AXES = ["PHI","CRE","TEC","OUT","VIT","EXP"];
 const AXIS_JA = {PHI:"哲学・問い",CRE:"創作・表現",TEC:"技術・構築",OUT:"発信・伝達",VIT:"生命力・継続",EXP:"探究・収集"};
@@ -305,7 +306,6 @@ function finish(){
   document.getElementById("gauge").style.width="100%";
   document.getElementById("dive").classList.add("hidden");
   renderResult();
-  try{ localStorage.setItem("shinkai:last", JSON.stringify({scores,answers,ts:Date.now()})); }catch(e){}
   window.scrollTo({top:0,behavior:"smooth"});
 }
 
@@ -344,7 +344,7 @@ function renderResult(){
   const key = topPairKey(scores);
   const [aName,aDesc] = ARCHE[key];
   const tools = TOOLS[key] || [];
-  const ordered=[...AXES].sort((a,b)=>pct[b]-pct[a]);
+  const ordered=[...AXES].sort((a,b)=>scores[b]-scores[a]);
   const r = document.getElementById("result");
   r.classList.remove("hidden"); r.classList.add("fade");
   r.innerHTML = `
@@ -383,7 +383,8 @@ function restart(){
 }
 function copyShare(name, top){
   const txt = `深海テストで潜ったら「${name}」だった。\n軸: ${top.join(" / ")}\n#深海テスト Boolean→Float\nhttps://osakenpiro.github.io/shinkai/`;
-  navigator.clipboard?.writeText(txt).then(()=>toast("結果をコピーしました")).catch(()=>toast("コピーできませんでした"));
+  if(!navigator.clipboard?.writeText){toast("コピーできませんでした");return;}
+  navigator.clipboard.writeText(txt).then(()=>toast("結果をコピーしました")).catch(()=>toast("コピーできませんでした"));
 }
 function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),1900); }
 
