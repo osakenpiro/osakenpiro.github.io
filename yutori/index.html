@@ -35,7 +35,8 @@ h1{font-family:var(--serif);font-weight:700;font-size:clamp(40px,11vw,68px);line
 .panel h2{font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg3);margin-bottom:14px;display:flex;align-items:center;gap:8px}
 .panel h2::before{content:"";width:14px;height:1px;background:var(--gold)}
 .budget{display:flex;gap:12px}
-.budget .cell{flex:1}
+.budget .cell{flex:1;min-width:0}
+@media(max-width:480px){.budget{flex-direction:column}.actions{flex-wrap:wrap}}
 label.f{display:block;font-size:13px;color:var(--fg2);margin-bottom:6px}
 .numrow{display:flex;align-items:baseline;gap:8px;background:var(--void);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .numrow input{flex:1;min-width:0;background:transparent;border:none;color:var(--gold);font-family:var(--serif);font-weight:700;font-size:30px;line-height:1;padding:0;font-variant-numeric:tabular-nums}
@@ -261,7 +262,7 @@ function compute(){
   $('#num').textContent=s.toFixed(2);
   // band
   const active=tasks.some(t=>t.name.trim()||t.h>0);
-  if(!active&&cap>0){$('#band').textContent='—';$('#bandsub').textContent='やることを入れると、ゆとりが動く。';}
+  if(!active||(cap===0&&dem===0)){$('#band').textContent='—';$('#bandsub').textContent='やることを入れると、ゆとりが動く。';}
   else{const[b,sub]=bandFor(s);$('#band').textContent=b;$('#bandsub').textContent=sub;}
   // bar
   const bar=$('#bar'),fill=$('#fill'),freetx=$('#freetx');
@@ -296,7 +297,7 @@ function renderLever(dem,cap,s){
   let html='';
   if(best){const nm=best.t.name.trim()||'(無題のやること)';html+=`いちばん効くのは <b>「${escapeAttr(nm)}」</b> を外すこと → ゆとり <b>+${best.delta.toFixed(2)}</b>。`;}
   if(dPlus>0.0005){html+=(html?'<br>':'')+`1日の時間を <b>+1h</b> 増やせる → ゆとり <b>+${dPlus.toFixed(2)}</b>。`;}
-  if(!html)html='<span class="none">いまは削らなくても余白がある。</span>';
+  if(!html && cap>dem)html='<span class="none">いまは削らなくても余白がある。</span>';
   el.innerHTML=html;
 }
 
@@ -321,16 +322,24 @@ function state(){return{what:$('#what').value,days:$('#days').value,hpd:$('#hpd'
 function loadState(s){if(!s)return;$('#what').value=s.what||'';if(s.days!=null)$('#days').value=s.days;if(s.hpd!=null)$('#hpd').value=s.hpd;tasks=(s.tasks||[]).map(t=>({id:uid(),name:t.name||'',h:t.h??0,r:t.r??40}));render();}
 
 // 履歴（localStorage）
-function getHist(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');}catch(e){return[];}}
-function setHist(h){localStorage.setItem(STORAGE_KEY,JSON.stringify(h.slice(0,30)));}
+function getHist(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');}catch(e){return null;}}
+function setHist(h){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(STORAGE_KEY,JSON.stringify(h.slice(0,30)));return true;}catch(e){return false;}}
 function renderHist(){
-  const h=getHist(),el=$('#hist');el.innerHTML='';
+  const h=getHist(),el=$('#hist');if(!Array.isArray(h))return;el.innerHTML='';
   if(!h.length){el.innerHTML='<div class="empty">まだありません。「この締切を保存」で残せます。</div>';return;}
   h.forEach((it,i)=>{
-    const d=document.createElement('div');d.className='histitem';
+    const d=document.createElement('div');d.className='histitem';d.tabIndex=0;d.setAttribute('role','button');
+    d.addEventListener('keydown',e=>{if(e.target===d&&['Enter',' '].includes(e.key)){e.preventDefault();if(!e.repeat)d.click();}});
     d.innerHTML=`<span class="hq">${escapeAttr(it.what||'(無題の締切)')}</span><span style="display:flex;gap:10px;align-items:center"><span class="hp">${(+it.slack).toFixed(2)}</span><span class="hx" data-i="${i}" title="削除">×</span></span>`;
     d.addEventListener('click',e=>{
-      if(e.target.classList.contains('hx')){const hh=getHist();hh.splice(+e.target.dataset.i,1);setHist(hh);renderHist();e.stopPropagation();return;}
+      if(e.target.classList.contains('hx')){const hh=getHist();if(!Array.isArray(hh))return;hh.splice(+e.target.dataset.i,1);setHist(hh);renderHist();e.stopPropagation();return;}
       loadState(it);window.scrollTo({top:0,behavior:'smooth'});
     });
     el.appendChild(d);
@@ -339,7 +348,7 @@ function renderHist(){
 $('#save').onclick=()=>{
   const s=compute();const st=state();
   if(!st.what.trim()&&!st.tasks.some(t=>t.name.trim())){toast('締切名か、やることを入れてね');return;}
-  const h=getHist();h.unshift({...st,slack:s,t:Date.now()});setHist(h);renderHist();toast('保存しました');
+  const h=getHist();if(!Array.isArray(h)){toast('');return;}h.unshift({...st,slack:s,t:Date.now()});if(setHist(h)){renderHist();toast('保存しました');}else toast('');
 };
 $('#reset').onclick=()=>{$('#what').value='';$('#days').value=7;$('#hpd').value=2;tasks=[];addTask('',3,40);addTask('',5,60);toast('リセット');};
 $('#share').onclick=async()=>{

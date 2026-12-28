@@ -692,11 +692,12 @@ function loadWorksheetUI() {
 }
 
 function saveWorksheet() {
+  const other=loadJSON(KEY_WS, {});
   WS_FIELDS.forEach(f => {
     const el = document.getElementById('ws-' + f);
-    if (el) worksheet[f] = el.value;
+    if(el && el.value!==(worksheet[f]??'')) other[f]=el.value;
   });
-  saveJSON(KEY_WS, worksheet);
+  worksheet=other;loadWorksheetUI();saveJSON(KEY_WS, worksheet);
   showToast('ワークシート保存しました');
 }
 
@@ -725,6 +726,7 @@ function addCandidate() {
     scores: { phonetic: 0.5, semantic: 0.5, structural: 0.5 }
   };
 
+  candidates=loadJSON(KEY_CANDS, []);
   candidates.push(cand);
   saveJSON(KEY_CANDS, candidates);
   nameEl.value = '';
@@ -740,6 +742,9 @@ function removeCandidate(id) {
 }
 
 function updateScore(id, layer, value) {
+  const latest=loadJSON(KEY_CANDS,null);
+  if(!Array.isArray(latest))return;
+  candidates=latest;
   const cand = candidates.find(c => c.id === id);
   if (!cand) return;
   cand.scores[layer] = parseFloat(value);
@@ -938,7 +943,14 @@ function loadJSON(key, def) {
 }
 
 function saveJSON(key, data) {
-  localStorage.setItem(key, JSON.stringify(data));
+  ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(key, JSON.stringify(data));
 }
 
 function copyText(text) {

@@ -152,7 +152,14 @@ footer a{color:var(--gold-dim);text-decoration:none}
   // ---- keep / storage ----
   var KEY="hantoushihen.kept.v1";
   function load(){try{return JSON.parse(localStorage.getItem(KEY)||"[]");}catch(e){return[];}}
-  function save(a){try{localStorage.setItem(KEY,JSON.stringify(a));}catch(e){}}
+  function save(a){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(KEY,JSON.stringify(a));}catch(e){}}
   function renderKept(){
     var a=load(); var w=document.getElementById('keptwrap'), c=document.getElementById('kept');
     if(!a.length){w.style.display='none';return;}

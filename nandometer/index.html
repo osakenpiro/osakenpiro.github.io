@@ -258,16 +258,24 @@ function loadState(s){if(!s)return;$('#q').value=s.q||'';factors=(s.factors||[])
 $('#q').addEventListener('input',()=>{});
 
 // history (localStorage)
-function getHist(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');}catch(e){return[];}}
-function setHist(h){localStorage.setItem(STORAGE_KEY,JSON.stringify(h.slice(0,30)));}
+function getHist(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');}catch(e){return null;}}
+function setHist(h){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(STORAGE_KEY,JSON.stringify(h.slice(0,30)));return true;}catch(e){return false;}}
 function renderHist(){
-  const h=getHist(),el=$('#hist');el.innerHTML='';
+  const h=getHist(),el=$('#hist');if(!Array.isArray(h))return;el.innerHTML='';
   if(!h.length){el.innerHTML='<div class="empty">まだありません。「この迷いを保存」で残せます。</div>';return;}
   h.forEach((it,i)=>{
-    const d=document.createElement('div');d.className='histitem';
+    const d=document.createElement('div');d.className='histitem';d.tabIndex=0;d.setAttribute('role','button');
+    d.addEventListener('keydown',e=>{if(e.target===d&&['Enter',' '].includes(e.key)){e.preventDefault();if(!e.repeat)d.click();}});
     d.innerHTML=`<span class="hq">${escapeAttr(it.q||'(無題の迷い)')}</span><span style="display:flex;gap:10px;align-items:center"><span class="hp">${it.conf}%</span><span class="hx" data-i="${i}" title="削除">×</span></span>`;
     d.addEventListener('click',e=>{
-      if(e.target.classList.contains('hx')){const hh=getHist();hh.splice(+e.target.dataset.i,1);setHist(hh);renderHist();e.stopPropagation();return;}
+      if(e.target.classList.contains('hx')){const hh=getHist();if(!Array.isArray(hh))return;hh.splice(+e.target.dataset.i,1);setHist(hh);renderHist();e.stopPropagation();return;}
       loadState(it);window.scrollTo({top:0,behavior:'smooth'});
     });
     el.appendChild(d);
@@ -276,7 +284,7 @@ function renderHist(){
 $('#save').onclick=()=>{
   const conf=compute();const s=state();
   if(!s.q.trim()&&!s.factors.some(f=>f.name.trim())){toast('迷いか要素を入れてね');return;}
-  const h=getHist();h.unshift({...s,conf,t:Date.now()});setHist(h);renderHist();toast('保存しました');
+  const h=getHist();if(!Array.isArray(h)){toast('');return;}h.unshift({...s,conf,t:Date.now()});if(setHist(h)){renderHist();toast('保存しました');}else toast('');
 };
 $('#reset').onclick=()=>{$('#q').value='';factors=[];addFactor();addFactor();toast('リセット');};
 function shareText(){

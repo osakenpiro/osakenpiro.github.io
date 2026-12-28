@@ -210,7 +210,14 @@ var $=function(s){return document.querySelector(s);};
 var LS="tsuchika_v1";
 var state={entries:[],sel:[],collapsed:{}};
 
-function save(){try{localStorage.setItem(LS,JSON.stringify({entries:state.entries}));}catch(e){}}
+function save(){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(LS,JSON.stringify({entries:state.entries}));}catch(e){}}
 function load(){
   if(location.hash.length>1){
     try{var j=JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(location.hash.slice(1))))));if(j&&j.entries){state.entries=j.entries;return;}}catch(e){}
@@ -293,6 +300,7 @@ function renderAll(){renderStats();renderStrata();renderExcavate();renderTray();
 function addEntry(){
   var text=$("#cap").value.trim();
   if(!text){toast("何か書いて");return;}
+  if(!location.hash)load();
   state.entries.push({id:uid(),text:text,tags:parseTags(text),created:Date.now(),ferment:0});
   $("#cap").value="";$("#cap-tags").textContent="";
   save();renderAll();toast("土に還した");
@@ -302,7 +310,7 @@ function addEntry(){
 function onFragClick(ev){
   var b=ev.target.closest("button");
   if(b){
-    var id=b.getAttribute("data-id");
+    var id=b.getAttribute("data-id");if(id&&!location.hash)load();
     if(b.classList.contains("ferment")){var e=find(id);if(e){e.ferment=(e.ferment||0)+1;save();renderAll();}return;}
     if(b.classList.contains("pick")){var i=state.sel.indexOf(id);if(i>=0)state.sel.splice(i,1);else state.sel.push(id);renderAll();return;}
     if(b.classList.contains("del")){var k=state.entries.findIndex(function(x){return x.id===id;});if(k>=0){state.entries.splice(k,1);var si=state.sel.indexOf(id);if(si>=0)state.sel.splice(si,1);save();renderAll();}return;}

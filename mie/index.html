@@ -297,7 +297,14 @@ var $=function(s){return document.querySelector(s);};
 var LS="mie_v1";
 var state={cands:[],w:{p:34,m:33,s:33},tags:[]};
 
-function save(){try{localStorage.setItem(LS,JSON.stringify({cands:state.cands,w:state.w}));}catch(e){}}
+function save(){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(LS,JSON.stringify({cands:state.cands,w:state.w}));}catch(e){}}
 function load(){
   // URL hash優先（共有）→ localStorage
   if(location.hash.length>1){
@@ -348,13 +355,15 @@ function renderBoard(){
   if(!state.cands.length){b.innerHTML='<div class="empty">まだ何も載っていない。上で名を試して「盤に載せる」。</div>';return;}
   var scored=state.cands.map(function(c){return {c:c,r:computeScores(c,wObj())};});
   scored.sort(function(x,y){return y.r.resonance-x.r.resonance;});
+  var active=state.w.p+state.w.m+state.w.s>0,rank=0;
   scored.forEach(function(o,idx){
+    if(!idx||o.r.resonance!==scored[idx-1].r.resonance)rank=idx+1;
     var c=o.c,r=o.r;
-    var card=document.createElement("div");card.className="card"+(idx===0?" top":"");
+    var card=document.createElement("div");card.className="card"+(active&&rank===1?" top":"");
     var tags=(c.tags||[]).map(function(t){return '<span class="tag">'+esc(t)+'</span>';}).join("")+(c.kakekotoba?'<span class="tag kk">掛詞</span>':"");
     var mb='<span><i style="width:'+pct(r.p)+'%"></i></span><span><i style="width:'+pct(r.m)+'%"></i></span><span><i style="width:'+pct(r.s)+'%"></i></span>';
     card.innerHTML=
-      '<div class="rank">#'+(idx+1)+'</div>'+
+      '<div class="rank">'+(active?"#"+rank:"—")+'</div>'+
       '<div class="name">'+esc(c.surface||c.reading||"—")+'<span class="yomi">'+esc(c.reading||"")+'</span></div>'+
       (tags?'<div class="meta">'+tags+'</div>':"")+
       '<div class="cardreso"><span class="cr">'+fmt(r.resonance)+'</span><span class="minibars" title="音韻/意味/構造">'+mb+'</span></div>'+
@@ -451,7 +460,8 @@ function init(){
   $("#add-btn").onclick=function(){
     var reading=$("#in-reading").value.trim(),surface=$("#in-surface").value.trim();
     if(!reading&&!surface){toast("よみか表記を入れて");return;}
-    state.cands.push({reading:reading,surface:surface,tags:state.tags.slice(),kakekotoba:$("#in-kk").checked});
+    if(!location.hash)load();
+  state.cands.push({reading:reading,surface:surface,tags:state.tags.slice(),kakekotoba:$("#in-kk").checked});
     commit();toast("盤に載せた");
   };
   $("#clear-in").onclick=function(){$("#in-reading").value="";$("#in-surface").value="";state.tags=[];$("#in-kk").checked=false;renderTags();renderPreview();};

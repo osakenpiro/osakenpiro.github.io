@@ -532,7 +532,14 @@ function load() {
   catch { return []; }
 }
 function save(memos) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(memos));
+  ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(STORAGE_KEY, JSON.stringify(memos));
 }
 
 /* ── Heat calculation ──

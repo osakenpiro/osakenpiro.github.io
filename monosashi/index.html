@@ -363,7 +363,14 @@
 
   /* ---- notebook (localStorage, 腐葉土: never auto-decays) ---- */
   function load(){try{return JSON.parse(localStorage.getItem(KEY)||"[]");}catch(e){return [];}}
-  function store(a){try{localStorage.setItem(KEY,JSON.stringify(a));}catch(e){toast("保存できなかった（容量？）");}}
+  function store(a){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(KEY,JSON.stringify(a));}catch(e){toast("保存できなかった（容量？）");}}
   function when(ts){const d=new Date(ts);const p=n=>(""+n).padStart(2,"0");
     return d.getFullYear()+"."+p(d.getMonth()+1)+"."+p(d.getDate());}
   function render(){
