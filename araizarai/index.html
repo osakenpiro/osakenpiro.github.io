@@ -112,7 +112,10 @@ footer b{color:var(--gold-deep)}
 @media(max-width:720px){
   .summary{grid-template-columns:repeat(2,1fr)}
   .charts{grid-template-columns:1fr}
-  .manual{grid-template-columns:1fr 1fr}
+  .manual{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .manual input,.manual select{min-width:0;width:100%}
+  .subs{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr))}
+  .charts>.chartbox{min-width:0}
   .brand{font-size:24px}
 }
 </style>
@@ -197,7 +200,7 @@ footer b{color:var(--gold-deep)}
   <section class="panel">
     <h2 class="sec">＋ 手動で追加</h2>
     <div class="card">
-      <div class="manual">
+      <div role="status" id="saveState"></div><div class="manual">
         <input id="mName" placeholder="サービス名（例：ジム）">
         <input id="mPrice" type="number" placeholder="金額¥">
         <select id="mCat"></select>
@@ -332,7 +335,12 @@ let catChartObj=null, diffChartObj=null;
 
 function load(){ try{return JSON.parse(localStorage.getItem(KEY))||blank();}catch(e){return blank();} }
 function blank(){return {raw:'',states:{},cycles:{},manual:[]};}
-function save(){ localStorage.setItem(KEY, JSON.stringify(store)); }
+let inMemory=false;
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(store));inMemory=false;}
+  catch(_){inMemory=true;}
+  document.getElementById('saveState').textContent=inMemory?'未保存':'';
+}
 
 /* ---------- normalize & detect ---------- */
 function norm(s){
@@ -345,6 +353,9 @@ function amountOf(line){
   const m=cleaned.match(/\d{2,7}/g);
   if(!m) return null;
   let c=m.map(Number).filter(n=>n>=50 && n<=2000000 && !(n>=2020&&n<=2035));
+  const tagged=line.match(/(?:^|[^\d])(?:[¥￥]\s*20[23]\d(?!\d)|2[,，]0[23]\d(?![\d,，])|20[23]\d\s*円)/g)||[];
+  const explicit=tagged.map(x=>Number(x.replace(/\D/g,''))).filter(n=>n>=2020&&n<=2035);
+  c.push(...explicit);
   if(!c.length) return null;
   return Math.max(...c);
 }
@@ -387,8 +398,17 @@ function detect(text){
 /* ---------- helpers ---------- */
 function yen(n){return '¥'+Math.round(n).toLocaleString('ja-JP');}
 function monthly(item){const cyc=cycleOf(item);const a=item.amount||0;return cyc==='年'?a/12:a;}
-function cycleOf(item){return store.cycles[item.svc.name]||item.svc.cycle;}
-function stateOf(item){return store.states[item.svc.name]||'keep';}
+function rowKey(item){
+  const name=item.svc.name;
+  const key=name+'\n'+(item.manualIndex??'raw');
+  return key;
+}
+function choice(values,item){
+  const key=rowKey(item), name=item.svc.name;
+  return Object.hasOwn(values,key)?values[key]:Object.hasOwn(values,name)?values[name]:null;
+}
+function cycleOf(item){return choice(store.cycles,item)||item.svc.cycle;}
+function stateOf(item){return choice(store.states,item)||'keep';}
 function weightOf(st){return st==='cancel'?1:st==='maybe'?0.5:0;}
 function diffColor(d){return d<0.35?'var(--easy)':d<0.65?'var(--mid)':'var(--hard)';}
 function diffWord(d){return d<0.35?'かんたん':d<0.65?'ふつう':'手ごわい';}
@@ -396,9 +416,16 @@ function diffWord(d){return d<0.35?'かんたん':d<0.65?'ふつう':'手ごわ�
 /* ---------- run ---------- */
 function run(){
   const text=document.getElementById('input').value;
-  store.raw=text; save();
   const r=detect(text);
-  detected=r.found;
+  for(const item of r.found){
+    const name=item.svc.name, key=rowKey(item);
+    if(store.manual.some(m=>m.name===name)&&!detect(store.raw).found.some(t=>t.svc.name===name)){
+      store.states[key]??='keep';
+      store.cycles[key]??=item.svc.cycle;
+    }
+  }
+  store.raw=text; save();
+  detected=r.found.concat(detected.filter(it=>it.manualIndex!=null));
   renderAll(r.unmatched);
 }
 function renderAll(unmatched){
@@ -457,6 +484,7 @@ function sortedDetected(){
 function renderSubs(){
   const wrap=document.getElementById('subs'); wrap.innerHTML='';
   sortedDetected().forEach(it=>{
+    const index=detected.indexOf(it);
     const s=it.svc, st=stateOf(it), m=monthly(it), cyc=cycleOf(it);
     const meth=METHODS[s.method];
     const d=s.diff;
@@ -464,7 +492,7 @@ function renderSubs(){
     card.className='sub'+(s.route?' route':'');
     const priceBlock = s.route
       ? `<div class="price"><div class="m">${it.amount?yen(it.amount):'—'}</div><div class="y">${it.count>1?('内訳'+it.count+'件・要確認'):'中身を要確認'}</div></div>`
-      : `<div class="price"><div class="m">${yen(m)}<span class="cyc" onclick="toggleCyc('${jsq(s.name)}')">${cyc}</span></div><div class="y">年 ${yen(m*12)}</div></div>`;
+      : `<div class="price"><div class="m">${yen(m)}<span class="cyc" onclick="toggleCyc(${index})">${cyc}</span></div><div class="y">年 ${yen(m*12)}</div></div>`;
     const meterBlock = s.route ? '' :
       `<div class="meter"><div class="bar"><div class="fill" style="width:${Math.round(d*100)}%;background:${diffColor(d)}"></div></div>
        <div class="lab"><span>解約の手ごわさ</span><span>${diffWord(d)}・難度 ${d.toFixed(2)}</span></div></div>`;
@@ -474,9 +502,9 @@ function renderSubs(){
       : `<span class="openbtn none">各キャリアのページへ</span>`;
     const stateSel = s.route ? '' : `
       <div class="state" data-name="${jsq(s.name)}">
-        <button data-s="keep" class="${st==='keep'?'on':''}" onclick="setState('${jsq(s.name)}','keep')">残す</button>
-        <button data-s="maybe" class="${st==='maybe'?'on':''}" onclick="setState('${jsq(s.name)}','maybe')">迷う</button>
-        <button data-s="cancel" class="${st==='cancel'?'on':''}" onclick="setState('${jsq(s.name)}','cancel')">解約</button>
+        <button data-s="keep" class="${st==='keep'?'on':''}" onclick="setState(${index},'keep')">残す</button>
+        <button data-s="maybe" class="${st==='maybe'?'on':''}" onclick="setState(${index},'maybe')">迷う</button>
+        <button data-s="cancel" class="${st==='cancel'?'on':''}" onclick="setState(${index},'cancel')">解約</button>
       </div>`;
     card.innerHTML=`
       <div class="top">
@@ -494,10 +522,10 @@ function renderSubs(){
 function jsq(s){return s.replace(/'/g,"\\'");}
 
 /* ---------- interactions ---------- */
-function setState(name,st){store.states[name]=st;save();renderSubs();renderSim();}
-function toggleCyc(name){
-  const it=detected.find(x=>x.svc.name===name); if(!it)return;
-  const cur=cycleOf(it); store.cycles[name]=cur==='月'?'年':'月'; save();
+function setState(index,st){store.states[rowKey(detected[index])]=st;save();renderSubs();renderSim();}
+function toggleCyc(index){
+  const it=detected[index]; if(!it)return;
+  const cur=cycleOf(it); store.cycles[rowKey(it)]=cur==='月'?'年':'月'; save();
   renderSummary();renderCharts();renderSubs();renderSim();
 }
 function setSort(m){sortMode=m;
@@ -515,12 +543,14 @@ function renderUnmatched(um){
   sec.classList.remove('hidden'); list.innerHTML='';
   um.forEach(u=>{
     const row=document.createElement('div'); row.className='umrow';
-    row.innerHTML=`<code>${u.raw}</code>
+    row.innerHTML=`<code></code>
       <span style="display:flex;gap:10px;align-items:center;white-space:nowrap">
         <b>${yen(u.amount)}</b>
-        <button class="linkbtn" onclick="fillManual('${jsq(u.raw).slice(0,40)}',${u.amount})">サブスクとして追加</button>
+        <button class="linkbtn">サブスクとして追加</button>
         <a class="linkbtn" href="https://www.google.com/search?q=${encodeURIComponent(u.raw+' 解約')}" target="_blank" rel="noopener">名前で検索</a>
       </span>`;
+    row.querySelector('code').textContent=u.raw;
+    row.querySelector('button').addEventListener('click',()=>fillManual(u.raw.slice(0,40),u.amount));
     list.appendChild(row);
   });
 }
@@ -531,7 +561,25 @@ function fillManual(name,price){
 }
 
 /* ---------- manual add ---------- */
+function appendManual(){
+  // Manual rows retain their original order, including duplicates.
+  (store.manual||[]).forEach((mn,manualIndex)=>{
+    const svc={name:mn.name,cat:mn.cat,price:mn.price,cycle:mn.cycle,method:'web',diff:0.5,
+      url:'https://www.google.com/search?q='+encodeURIComponent(mn.name+' 解約 方法'),
+      steps:'「'+mn.name+' 解約」で検索し、公式の手続きページから解約。',traps:['手動追加'],aliases:[]};
+    detected.push({svc,amount:mn.price,manualIndex});
+  });
+}
+function refreshManual(){
+  if(inMemory)return;
+  const latest=load();
+  if(JSON.stringify(latest)===JSON.stringify(store))return;
+  store=latest;
+  detected=detect(store.raw).found;
+  appendManual();
+}
 function addManual(){
+  refreshManual();
   const name=document.getElementById('mName').value.trim();
   const price=parseFloat(document.getElementById('mPrice').value)||0;
   const cat=document.getElementById('mCat').value;
@@ -541,7 +589,12 @@ function addManual(){
     url:'https://www.google.com/search?q='+encodeURIComponent(name+' 解約 方法'),
     steps:'「'+name+' 解約」で検索し、公式の手続きページから解約。',traps:['手動追加：解約方法は各サービスの案内に従ってください'],aliases:[]};
   store.manual.push({name,cat,price,cycle:cyc});
-  detected.push({svc,amount:price});
+  const item={svc,amount:price,manualIndex:store.manual.length-1};
+  detected.push(item);
+  {
+    store.states[rowKey(item)]='keep';
+    store.cycles[rowKey(item)]=cyc;
+  }
   document.getElementById('mName').value='';document.getElementById('mPrice').value='';
   document.getElementById('dash').classList.remove('hidden');
   document.getElementById('resultSec').classList.remove('hidden');
@@ -582,14 +635,7 @@ function clearAll(){
   document.getElementById('dbCount').textContent=SUBS_DB.filter(s=>!s.route).length;
   // restore
   if(store.raw){document.getElementById('input').value=store.raw; run();}
-  // restore manual entries that weren't in raw
-  (store.manual||[]).forEach(mn=>{
-    if(detected.find(d=>d.svc.name===mn.name))return;
-    const svc={name:mn.name,cat:mn.cat,price:mn.price,cycle:mn.cycle,method:'web',diff:0.5,
-      url:'https://www.google.com/search?q='+encodeURIComponent(mn.name+' 解約 方法'),
-      steps:'「'+mn.name+' 解約」で検索し、公式の手続きページから解約。',traps:['手動追加'],aliases:[]};
-    detected.push({svc,amount:mn.price});
-  });
+  appendManual();
   if(detected.length){document.getElementById('dash').classList.remove('hidden');
     document.getElementById('resultSec').classList.remove('hidden');
     renderSummary();renderCharts();renderSubs();renderSim();}
