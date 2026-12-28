@@ -786,7 +786,14 @@ if (ls) {
     var o = load();
     o.logs.push({ d: ymd(new Date()), ex: curKey, f: Math.round(sl.value * 10) / 10 });
     if (o.logs.length > 2000) o.logs = o.logs.slice(-2000);
-    try { ls.setItem(LOGKEY, JSON.stringify(o)); } catch (e) {}
+    try { ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(LOGKEY, JSON.stringify(o)); } catch (e) {}
     logRender();
   });
   val.textContent = fmt(sl.value);
@@ -807,7 +814,8 @@ ksize(); updCam(); kframe();
 /* 待ち時間を短く切らないこと: anatomy.glb + skeleton.glb で約35MB ある。
    細い回線のスマホだと解凍まで数分かかる。60秒で諦めると直リンクが黙って死ぬ。 */
 (function waitReady(n) {
-  if (window.__READY__) { setTimeout(function () { fromHash(wantHash); }, 60); return; }
+  if (window.__READY__ === -1) return;
+  if (window.__READY__ > 0) { setTimeout(function () { fromHash(wantHash); }, 60); return; }
   if (n > 4000) return;   /* 約20分 */
   setTimeout(function () { waitReady(n + 1); }, 300);
 })(0);

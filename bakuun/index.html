@@ -139,6 +139,8 @@ function accrue(res, secs){ return Math.min(1, Math.max(0, res + secs*CFG.accrua
 
 /* ============ persistence ============ */
 const KEY='bakuun_v1';
+let recordedCounts={};
+try{recordedCounts=JSON.parse(localStorage.getItem(KEY))||{}}catch(_){}
 let S = loadState();
 function loadState(){
   let s={reservoir:0,lastTs:Date.now(),best:0,measures:0,busts:0};
@@ -148,7 +150,17 @@ function loadState(){
   s.reservoir=accrue(s.reservoir||0, elapsed); s.lastTs=Date.now();
   return s;
 }
-function save(){ S.lastTs=Date.now(); try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
+function save(){ S.lastTs=Date.now(); try{ try{const latest=JSON.parse(localStorage.getItem(KEY)||'{}');
+    for(const k of ["measures", "busts"]) S[k]=(latest[k]||0)+Math.max(0,(S[k]||0)-(recordedCounts[k]||0));
+  }catch(_){}
+  ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(KEY,JSON.stringify(S)); recordedCounts={...S}; }catch(e){} }
 
 /* ============ session state ============ */
 let measuring=false, pushes=0, power=CFG.base, roundOver=false;
@@ -166,7 +178,9 @@ function flavorFor(v){
 
 /* ============ render ============ */
 function render(){
-  document.getElementById('resVal').textContent=S.reservoir.toFixed(2);
+  const shown=Number(S.reservoir.toFixed(2));
+  const roundedAcrossGuard=Math.floor(shown/CFG.shieldCost)>Math.floor(S.reservoir/CFG.shieldCost);
+  document.getElementById('resVal').textContent=(roundedAcrossGuard?Math.floor(S.reservoir*100)/100:shown).toFixed(2);
   document.getElementById('resFill').style.width=(S.reservoir*100)+'%';
   const guards=Math.floor(S.reservoir/CFG.shieldCost);
   document.getElementById('guardCount').textContent=guards;

@@ -67,7 +67,7 @@
   <div class="start"><button class="bigbtn" id="startBtn">▶ 音を出す（タップで開始）</button></div>
 
   <!-- play -->
-  <div class="panel dim" id="playPanel">
+  <div class="panel dim" id="playPanel" inert>
     <div class="ph">① すべる音　PLAY</div>
     <div class="psub">フィールドを横になぞって音を出す。下の「量子化↔連続」を上げるほど、半音グリッドに吸い付く（鍵盤化）。下げるほど自由なピッチ（声）に。</div>
     <div class="field" id="field"><div class="needle" id="needle"><div class="bub" id="bub">—</div></div></div>
@@ -79,7 +79,7 @@
   </div>
 
   <!-- beats -->
-  <div class="panel dim" id="beatPanel">
+  <div class="panel dim" id="beatPanel" inert>
     <div class="ph">② うなり　BEATS</div>
     <div class="psub">基準音（A=440Hz）と、そこからわずかにずらした音を同時に鳴らす。ずれ（cents）を変えると、二音の差が「うなり」のゆらぎとして聞こえる。差が0に近づくほど、うなりは遅くなる。</div>
     <div class="beatbtn"><button class="sbtn" id="beatToggle">うなりを鳴らす</button></div>
@@ -111,7 +111,11 @@ function beatHz(baseFreq, offsetCents){ return Math.abs(centsToFreq(freqToCents(
 /* ===== persistence ===== */
 const KEY='unari_v1';
 let P=(()=>{ try{return Object.assign({snap:0,off:15},JSON.parse(localStorage.getItem(KEY))||{});}catch(e){return {snap:0,off:15};} })();
-function save(){ try{localStorage.setItem(KEY,JSON.stringify(P));}catch(e){} }
+function save(field){ try{
+  const saved=JSON.parse(localStorage.getItem(KEY)||'null')||P;
+  saved[field]=P[field];
+  localStorage.setItem(KEY,JSON.stringify(saved));
+}catch(e){} }
 
 /* ===== audio ===== */
 let AC=null, playOsc=null, playGain=null, beatA=null, beatB=null, beatGain=null, beating=false, audioReady=false;
@@ -126,7 +130,9 @@ function startAudio(){
   audioReady=true;
   document.getElementById('startBtn').textContent='♪ 音 ON — フィールドをなぞって / うなりを鳴らす';
   document.getElementById('playPanel').classList.remove('dim');
+  document.getElementById('playPanel').inert=false;
   document.getElementById('beatPanel').classList.remove('dim');
+  document.getElementById('beatPanel').inert=false;
 }
 
 /* ===== field play ===== */
@@ -170,8 +176,8 @@ function init(){
   snap.value=P.snap; off.value=P.off;
   document.getElementById('snapV').textContent=(+P.snap).toFixed(2);
   document.getElementById('offV').textContent=P.off;
-  snap.addEventListener('input',()=>{ P.snap=parseFloat(snap.value); document.getElementById('snapV').textContent=P.snap.toFixed(2); save(); });
-  off.addEventListener('input',()=>{ P.off=parseFloat(off.value); document.getElementById('offV').textContent=P.off; updateBeat(); save(); });
+  snap.addEventListener('input',()=>{ P.snap=parseFloat(snap.value); document.getElementById('snapV').textContent=P.snap.toFixed(2); save("snap"); });
+  off.addEventListener('input',()=>{ P.off=parseFloat(off.value); document.getElementById('offV').textContent=P.off; updateBeat(); save("off"); });
   document.getElementById('startBtn').onclick=()=>{ startAudio(); updateBeat(); };
   document.getElementById('beatToggle').onclick=toggleBeat;
   // field interaction
@@ -180,6 +186,11 @@ function init(){
   const dn=e=>{ if(!audioReady) startAudio(); down=true; playOn(); setPlayFromX(xOf(e)); e.preventDefault(); };
   const mv=e=>{ if(down){ setPlayFromX(xOf(e)); e.preventDefault(); } };
   const up=()=>{ down=false; playOff(); };
+  const silence=()=>{ up(); if(beating) toggleBeat(); };
+  window.addEventListener('touchcancel',up);
+  window.addEventListener('blur',silence);
+  window.addEventListener('pagehide',silence);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) silence(); });
   fld.addEventListener('mousedown',dn); fld.addEventListener('touchstart',dn,{passive:false});
   window.addEventListener('mousemove',mv); window.addEventListener('touchmove',mv,{passive:false});
   window.addEventListener('mouseup',up); window.addEventListener('touchend',up);

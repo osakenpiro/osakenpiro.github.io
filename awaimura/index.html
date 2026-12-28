@@ -418,9 +418,10 @@
     ["trust","vigor","order"].forEach(function(k){
       var d = projected[k] - state.village[k];
       var el = document.getElementById("imp-"+k);
-      var sign = d > 0.001 ? "+" : (d < -0.001 ? "" : "±");
+      d=Number(d.toFixed(2));
+      var sign=d>0?"+":d<0?"":"±";
       el.textContent = sign + d.toFixed(2);
-      el.className = d > 0.001 ? "pos" : (d < -0.001 ? "neg" : "zero");
+      el.className = d > 0 ? "pos" : (d < 0 ? "neg" : "zero");
     });
   }
 
@@ -493,13 +494,16 @@
       var d = fv - bv;
       var dEl = document.getElementById("cmp-"+k+"-d");
       var sign = d > 0.005 ? "+" : (d < -0.005 ? "" : "±");
-      dEl.textContent = sign + d.toFixed(2);
+      dEl.textContent = Math.abs(d)<1e-12 ? "±0.00" :
+        Math.abs(d)<=0.005 ? (d>0?"+":"")+Number(d.toFixed(4)) : sign+d.toFixed(2);
       dEl.className = "dv " + (d > 0.005 ? "pos" : (d < -0.005 ? "neg" : "zero"));
     });
 
     var diff = score - shadowScore;
     var verdict;
-    if (diff > 0.05){
+    if (["trust","vigor","order"].every(function(k){ return Math.abs(state.village[k]-state.shadow[k])<1e-12; })){
+      verdict = "あなたのFloat村と、影の村は、調和Floatも信頼・活気・秩序の配分も同じ。";
+    } else if (diff > 0.05){
       verdict = "0か1かだけで即断していた影の村より、あなたのFloat村の方が調和Floatで <b>"+fmt(diff)+"</b> 高い。"
         + "迷いながら濃さを決めたことが、村の均衡を守った。";
     } else if (diff < -0.05){
@@ -528,6 +532,9 @@
     renderCard();
     renderLog();
   };
+  document.querySelector('#screen-play button').addEventListener('keydown',function(e){
+    if(e.repeat&&e.key==='Enter')e.preventDefault();
+  });
   window.onSlide = onSlide;
   window.decide = decide;
 

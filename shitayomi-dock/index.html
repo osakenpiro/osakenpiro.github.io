@@ -337,11 +337,13 @@ $("#previewPrompt").addEventListener("click",()=>{
 });
 
 /* ---------- parse ---------- */
-function normScore(v){
-  let n=parseFloat(v); if(isNaN(n))return null;
-  if(n>1 && n<=5) n=n/5;          // 1–5 スケールで来たら正規化
-  else if(n>5 && n<=100) n=n/100; // 0–100 スケール
-  return Math.max(0,Math.min(1,n));
+function normScore(v,scales){
+  if(v==null||v==="")return null;
+  const match=typeof v==="string"&&v.trim().match(/^(\d+(?:\.\d+)?)\s*\/\s*(1|5|100)$/);
+  if(match)scales.add(+match[2]);
+  const n=match?+match[1]:Number(v);
+  if(!["string","number"].includes(typeof v)||!String(v).trim()||!Number.isFinite(n)||n<0)throw new Error("scoresが読めない");
+  return n;
 }
 function parseResult(raw){
   if(!raw||!raw.trim())throw new Error("空です");
@@ -350,14 +352,20 @@ function parseResult(raw){
   const a=t.indexOf("{"), b=t.lastIndexOf("}"); if(a<0||b<0)throw new Error("JSONが見つからない");
   const obj=JSON.parse(t.slice(a,b+1));
   const sc=obj.scores||obj.score||obj;
-  const scores={};
-  ORDER.forEach(k=>{ scores[k]=normScore(sc[k]!=null?sc[k]:(obj[k])); });
+  const scores={}, scales=new Set();
+  if(obj.maxScore!=null)scales.add(Number(obj.maxScore));
+  ORDER.forEach(k=>{ scores[k]=normScore(sc[k]??obj[k],scales); });
+  const highest=Math.max(...Object.values(scores));
+  const scale=[...scales][0]??(highest>5?100:highest>1?5:1);
+  if(scales.size>1||![1,5,100].includes(scale)||highest>scale)throw new Error("scoresが読めない");
   if(ORDER.every(k=>scores[k]===null))throw new Error("scoresが読めない");
-  ORDER.forEach(k=>{if(scores[k]===null)scores[k]=0.5;});
-  return {scores, comments:obj.comments||{}, yomugo:obj.yomugo||obj.afterglow||"", reader:obj.reader||obj.audience||""};
+  const filled=ORDER.filter(k=>scores[k]===null);
+  ORDER.forEach(k=>{scores[k]=scores[k]===null?0.5:scores[k]/scale;});
+  return {scores, filled, comments:obj.comments||{}, yomugo:obj.yomugo||obj.afterglow||"", reader:obj.reader||obj.audience||""};
 }
 function yomubekido(scores){
   let s=0; for(const k in W) s+=W[k]*(scores[k]??0);
+  for(const edge of [0.40,0.62])if(Math.abs(s-edge)<=Number.EPSILON)return edge;
   return Math.max(0,Math.min(1,s));
 }
 function verdict(y){
@@ -368,11 +376,21 @@ function verdict(y){
 
 /* ---------- render ---------- */
 let STATE=null;
+function invalidate(){
+  STATE=null;
+  $("#result").classList.add("hide");
+  if(!$("#promptPreview").classList.contains("hide"))$("#promptPreview").value=buildPrompt();
+}
+for(const id of ["#title","#ms","#paste"])$(id).addEventListener("input",invalidate);
+function displayScore(y){
+  const rounded=y.toFixed(2);
+  return verdict(+rounded).cls===verdict(y).cls?rounded:String(+y.toPrecision(15));
+}
 function render(r){
   STATE=r;
   const y=yomubekido(r.scores), v=verdict(y);
   $("#result").classList.remove("hide");
-  $("#vNum").textContent=y.toFixed(2);
+  $("#vNum").textContent=displayScore(y);
   const w=$("#vWord"); w.textContent=v.word; w.className="word "+v.cls;
   const ttl=$("#title").value.trim();
   $("#vTitle").textContent = (ttl?`「${ttl}」は、`:"") + v.cap;
@@ -384,7 +402,7 @@ function render(r){
     const com=r.comments&&r.comments[k]?`<div class="gcom">${esc(r.comments[k])}</div>`:"";
     g.insertAdjacentHTML("beforeend",
      `<div class="gauge ${dim?'dim':''}">
-        <div class="gl"><span class="nm">${LABEL[k]}${dim?' <small>※加点せず・参考</small>':` <small>重み${(W[k]*100)|0}%</small>`}</span><span class="vv">${val.toFixed(2)}</span></div>
+        <div class="gl"><span class="nm">${LABEL[k]}${dim?' <small>※加点せず・参考</small>':` <small>重み${W[k]*100}%</small>`}</span><span class="vv"${r.filled.includes(k)?' title="補完"':""}>${val.toFixed(2)}</span></div>
         <div class="bar"><i data-w="${(val*100).toFixed(1)}"></i></div>${com}
       </div>`);
   });
@@ -409,6 +427,7 @@ $("#render").addEventListener("click",()=>{
   catch(e){ toast("読めない: "+e.message); }
 });
 $("#demo").addEventListener("click",()=>{
+  invalidate();
   $("#paste").value=JSON.stringify({
     scores:{character:0.78,plot:0.66,prose:0.52,clarity:0.44,originality:0.71},
     comments:{character:"主人公の欠落が一行目で立つ。脇役の名前が機能している。",plot:"日常→裂け目の角度が良い。引きは弱い。",prose:"比喩は一発当てるが連発で疲れる。",clarity:"固有名詞の洪水で最初の200字が重い。",originality:"既視感の薄い導入。AI臭はない。"},
@@ -426,7 +445,7 @@ function loadCfg(){try{const c=JSON.parse(localStorage.getItem(LS)||"{}");
   if(c.remember){$("#remember").checked=true; if(c.apikey)$("#apikey").value=c.apikey;}
 }catch(e){}}
 function saveCfg(){const c={provider:$("#provider").value,model:$("#model").value,remember:$("#remember").checked};
-  if(c.remember)c.apikey=$("#apikey").value; localStorage.setItem(LS,JSON.stringify(c));}
+  if(c.remember)c.apikey=$("#apikey").value; try{localStorage.setItem(LS,JSON.stringify(c));}catch(_){$("#byokStatus").textContent="設定を保存できませんでした";}}
 ["provider","model","apikey","remember"].forEach(id=>$("#"+id).addEventListener("change",saveCfg));
 function defModel(){return $("#provider").value==="gemini"?"gemini-2.0-flash":"claude-sonnet-4-6";}
 $("#provider").addEventListener("change",()=>{if(!$("#model").value.trim())$("#model").value=defModel();});
@@ -454,7 +473,9 @@ $("#scoreNow").addEventListener("click",async()=>{
   if($("#ms").value.trim().length<1)return toast("先に本文を貼って");
   const st=$("#byokStatus"); st.textContent="採点中…（10〜30秒）"; saveCfg();
   try{
-    const out=await callLLM(buildPrompt());
+    const prompt=buildPrompt();
+    const out=await callLLM(prompt);
+    if(prompt!==buildPrompt()){st.textContent="";return;}
     $("#paste").value=out;
     render(parseResult(out));
     st.textContent="完了"; toast("直接採点した"); $("#result").scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -465,13 +486,13 @@ $("#scoreNow").addEventListener("click",async()=>{
 $("#shareX").addEventListener("click",()=>{
   if(!STATE)return; const y=yomubekido(STATE.scores), v=verdict(y);
   const ttl=$("#title").value.trim();
-  const txt=`下読みドックで点検：${ttl?`「${ttl}」は`:"この一話は"}読むべき度 ${y.toFixed(2)}（${v.word}）。\n読む/読まないの二択を、Floatに。`;
+  const txt=`下読みドックで点検：${ttl?`「${ttl}」は`:"この一話は"}読むべき度 ${displayScore(y)}（${v.word}）。\n読む/読まないの二択を、Floatに。`;
   const url="https://twitter.com/intent/tweet?text="+encodeURIComponent(txt)+"&url="+encodeURIComponent("https://osakenpiro.github.io/shitayomi-dock/")+"&hashtags=全人類UX改善";
   window.open(url,"_blank","noopener");
 });
 $("#copyResult").addEventListener("click",()=>{
   if(!STATE)return; const y=yomubekido(STATE.scores), v=verdict(y);
-  let s=`【下読みドック】${$("#title").value.trim()||"無題"}\n読むべき度 ${y.toFixed(2)}（${v.word}）\n`;
+  let s=`【下読みドック】${$("#title").value.trim()||"無題"}\n読むべき度 ${displayScore(y)}（${v.word}）\n`;
   ORDER.forEach(k=>s+=`・${LABEL[k]} ${STATE.scores[k].toFixed(2)}\n`);
   if(STATE.yomugo)s+=`読後感：${STATE.yomugo}\n`;
   if(STATE.reader)s+=`推奨読者：${STATE.reader}\n`;

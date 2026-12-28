@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -256,7 +256,15 @@ try{
 let current = "me";
 const save = ()=>{
   try{
-    localStorage.setItem(KEY, JSON.stringify([...visited]));
+    try{for(const id of JSON.parse(localStorage.getItem(KEY)||"[]"))visited.add(id)}catch(_){}
+    ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(KEY, JSON.stringify([...visited]));
   }catch(e){
     /* localStorage不可環境: メモリ内のみで継続 */
   }
@@ -290,7 +298,7 @@ ROOMS.forEach(r=>{
 
 function sensed(){                       // 踏破済みの隣接＝気配
   const s=new Set();
-  visited.forEach(v=>adj[v].forEach(n=>{if(!visited.has(n))s.add(n)}));
+  visited.forEach(v=>adj[v]?.forEach(n=>{if(!visited.has(n))s.add(n)}));
   return s;
 }
 
@@ -313,10 +321,11 @@ function render(){
     const on = visited.has(l.dataset.a)&&visited.has(l.dataset.b);
     l.classList.toggle("on",on);
   });
-  const pct=Math.round(visited.size/ROOMS.length*100);
+  const known=ROOMS.filter(r=>visited.has(r.id)).length;
+  const pct=Math.round(known/ROOMS.length*100);
   document.getElementById("pct").textContent=pct+"%";
   document.getElementById("fill").style.width=pct+"%";
-  if(visited.size===ROOMS.length){
+  if(known===ROOMS.length){
     setTimeout(()=>document.getElementById("banner").classList.add("show"),400);
   }
 }

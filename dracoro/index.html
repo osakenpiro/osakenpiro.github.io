@@ -152,7 +152,14 @@ function rollFactor(spec,rng,prevF,foeCap){
 /* ===== persistence ===== */
 const KEY='dracoro_v1';
 let ST=(()=>{ try{return Object.assign({wins:0,losses:0,streak:0,best:0},JSON.parse(localStorage.getItem(KEY))||{});}catch(e){return {wins:0,losses:0,streak:0,best:0};} })();
-function save(){ try{ localStorage.setItem(KEY,JSON.stringify(ST)); }catch(e){} }
+function save(){ try{ ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(KEY,JSON.stringify(ST)); }catch(e){} }
 
 /* ===== game state ===== */
 let P,A,pHand,aHand,pPrevF,aPrevF,pFoeCap,aFoeCap,sel,phase;
@@ -178,13 +185,20 @@ function renderHand(){
   const h=document.getElementById('hand');
   if(phase!=='player'){ h.innerHTML='<div class="handempty">…コロの番</div>'; return; }
   if(!pHand.length){ h.innerHTML='<div class="handempty">手札なし — そのまま攻撃</div>'; return; }
-  h.innerHTML=pHand.map((k,i)=>'<div class="card'+(sel===i?' sel':'')+'" onclick="selectCard('+i+')"><div class="cn">'+CARDS[k].name+'</div><div class="cd">'+CARDS[k].desc+'</div></div>').join('');
+  h.innerHTML=pHand.map((k,i)=>'<div class="card'+(sel===i?' sel':'')+'" role="button" tabindex="0" aria-pressed="'+(sel===i)+'" onclick="selectCard('+i+')"><div class="cn">'+CARDS[k].name+'</div><div class="cd">'+CARDS[k].desc+'</div></div>').join('');
 }
 function renderActs(){
   const a=document.getElementById('acts');
   if(phase==='player') a.innerHTML='<button class="btn" onclick="playerAttack()">攻撃する'+(sel!=null?'（'+CARDS[pHand[sel]].name+'を切る）':'')+'</button>';
   else a.innerHTML='<button class="btn ghost" disabled>コロの行動中…</button>';
 }
+document.getElementById('hand').addEventListener('keydown',e=>{
+  const card=e.target.closest('.card');
+  if(!card||!['Enter',' '].includes(e.key))return;
+  e.preventDefault();if(e.repeat)return;
+  const i=[...card.parentNode.children].indexOf(card);card.click();
+  document.querySelectorAll('#hand .card')[i]?.focus();
+});
 function selectCard(i){ if(phase!=='player')return; sel=(sel===i?null:i); renderHand(); renderActs(); }
 function setDial(f,spec){
   const r=document.getElementById('dialRange'), m=document.getElementById('dialMark'), v=document.getElementById('dialVal');
@@ -228,6 +242,7 @@ function aiPick(){
   return aHand[0]||null;
 }
 function endGame(r){
+  try{Object.assign(ST,JSON.parse(localStorage.getItem(KEY)))}catch(_){}
   phase='over';
   const o=document.getElementById('over');
   if(r==='win'){ ST.wins++; ST.streak++; if(ST.streak>ST.best) ST.best=ST.streak; o.className='over show win';

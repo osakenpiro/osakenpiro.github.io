@@ -243,9 +243,12 @@ function highlightHTML(text,hits){
 
 function fmtTime(sec){var m=Math.floor(sec/60),s=sec%60;return m+":"+("0"+s).slice(-2);}
 
+function save(){try{localStorage.setItem(LS,$("#src").value);}catch(e){}}
+var fixBase=null;
+function closeFix(){fixBase=null;$("#fixed").value="";$("#resultbox").classList.remove("show");}
+
 function render(){
   var text=$("#src").value;
-  try{localStorage.setItem(LS,text);}catch(e){}
   var st=computeStats(text);
   var showInfo=$("#show-info").checked;
   var hits=scanIssues(text).filter(function(h){return showInfo?true:h.cat!=="程度";});
@@ -265,7 +268,27 @@ function render(){
   $("#tight-fill").style.width=(text.trim()?Math.round(tg*100):0)+"%";
 
   // highlight
-  $("#hl").innerHTML=text.trim()?highlightHTML(text,hits):'<span class="empty">ここに可視化される。</span>';
+  var host=$("#hl");
+  if(text.length<4096 || !text.trim()){
+    host.innerHTML=text.trim()?highlightHTML(text,hits):'<span class="empty">ここに可視化される。</span>';
+  }else{
+    // Marks never span lines. Reuse unchanged groups so typing does not
+    // force the browser to wrap the entire preview again.
+    var lines=highlightHTML(text,hits).match(/[^\n]*\n|[^\n]+$/g)||[];
+    if(!host.firstElementChild || !host.firstElementChild.hasAttribute('data-lines'))host.replaceChildren();
+    var count=0;
+    for(var i=0;i<lines.length;i+=24){
+      var part=lines.slice(i,i+24).join("");
+      var block=host.children[count++];
+      if(!block){
+        block=document.createElement('div');
+        block.setAttribute('data-lines','');
+        host.appendChild(block);
+      }
+      if(block._html!==part){block.innerHTML=part;block._html=part;}
+    }
+    while(host.children.length>count)host.lastElementChild.remove();
+  }
 
   // issues
   renderIssues(text,hits,st);
@@ -339,17 +362,21 @@ var deb;
 function init(){
   try{var saved=localStorage.getItem(LS);if(saved)$("#src").value=saved;}catch(e){}
   stars();render();
-  $("#src").addEventListener("input",function(){clearTimeout(deb);deb=setTimeout(render,140);});
+  $("#src").addEventListener("input",function(){save();closeFix();clearTimeout(deb);deb=setTimeout(render,140);});
   $("#show-info").addEventListener("change",render);
   $("#fix-btn").onclick=function(){
-    var r=applyFixes($("#src").value);
+    closeFix();
+    var src=$("#src").value,r=applyFixes(src);
     if(!r.count){toast("安全に置換できる箇所はなし");return;}
-    $("#fixed").value=r.text;$("#fix-note").textContent=r.count+"箇所を置換した（原稿は未変更）。確認して反映を。";$("#resultbox").classList.add("show");
+    fixBase=src;$("#fixed").value=r.text;$("#fix-note").textContent=r.count+"箇所を置換した（原稿は未変更）。確認して反映を。";$("#resultbox").classList.add("show");
   };
   $("#copy-fixed").onclick=function(){var v=$("#fixed").value;navigator.clipboard.writeText(v).then(function(){toast("コピーした");},function(){window.prompt("コピー",v);});};
-  $("#apply-fixed").onclick=function(){$("#src").value=$("#fixed").value;$("#resultbox").classList.remove("show");render();toast("原稿に反映した");};
+  $("#apply-fixed").onclick=function(){
+    if(fixBase===null||$("#src").value!==fixBase){closeFix();toast("原稿が変わったので、案を作り直してください");return;}
+    $("#src").value=$("#fixed").value;save();closeFix();render();toast("原稿に反映した");
+  };
   $("#copy-report").onclick=function(){var rep=buildReport();navigator.clipboard.writeText(rep).then(function(){toast("指摘をコピーした");},function(){window.prompt("コピー",rep);});};
-  $("#clear-btn").onclick=function(){if($("#src").value&&!confirm("原稿をクリアする？"))return;$("#src").value="";$("#resultbox").classList.remove("show");render();};
+  $("#clear-btn").onclick=function(){if($("#src").value&&!confirm("原稿をクリアする？"))return;$("#src").value="";save();closeFix();render();};
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();

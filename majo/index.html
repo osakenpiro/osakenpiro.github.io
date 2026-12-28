@@ -115,7 +115,15 @@ function parOf(lv){ const N=lv.spells.length,grid=[]; for(let v=0;v<=1.0001;v+=0
 /* ===== state ===== */
 const KEY='majo_v1';
 let best=(()=>{ try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return {};} })();
-function save(){ try{localStorage.setItem(KEY,JSON.stringify(best));}catch(e){} }
+function save(){ try{try{const prev=JSON.parse(localStorage.getItem(KEY)||"{}");for(const k in prev)best[k]=Math.max(best[k]||0,prev[k])}catch(_){}
+  ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(KEY,JSON.stringify(best));}catch(e){} }
 let curLev=0, alloc=[], pars={};
 
 function buildLevbar(){ document.getElementById('levbar').innerHTML=LEVELS.map((lv,i)=>'<button class="levbtn'+(i===curLev?' on':'')+'" onclick="startLevel('+i+')">問'+lv.id+'</button>').join(''); }
@@ -130,8 +138,8 @@ function startLevel(i){
 }
 function buildSpells(lv){
   document.getElementById('spells').innerHTML=lv.spells.map((s,i)=>
-    '<div class="spell"><div class="h"><span class="nm">'+s.n+'</span><span class="want">望む強さ：'+s.want+'</span><span class="str" id="str-'+i+'">0.00</span></div>'+
-    '<input type="range" min="0" max="1" step="0.01" value="0" id="rng-'+i+'" oninput="setAlloc('+i+',this.value)">'+
+    '<div class="spell"><div class="h"><span class="nm" id="spell-name-'+i+'">'+s.n+'</span><span class="want">望む強さ：'+s.want+'</span><span class="str" id="str-'+i+'">0.00</span></div>'+
+    '<input type="range" min="0" max="1" step="0.01" value="0" id="rng-'+i+'" aria-labelledby="spell-name-'+i+'" oninput="setAlloc('+i+',this.value)">'+
     '<div class="efrow"><span class="el">効果</span><span class="eftrack"><i id="ef-'+i+'" style="width:0%"></i></span><span class="ev" id="efv-'+i+'">0.00</span></div></div>'
   ).join('');
 }
@@ -153,7 +161,7 @@ function recompute(){
     document.getElementById('ef-'+i).style.width=(e*100)+'%'; document.getElementById('efv-'+i).textContent=e.toFixed(2); });
   const total=eff.reduce((a,b)=>a+b,0);
   document.getElementById('scoreVal').textContent=total.toFixed(2);
-  const par=pars[lv.id]; const star= total>=par-0.05;
+  const par=pars[lv.id]; const star= total+1e-9>=par-0.05;
   document.getElementById('score').className='score'+(star?' star':'');
   if(!best[lv.id]||total>best[lv.id]){ best[lv.id]=total; save(); }
 }

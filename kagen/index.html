@@ -55,7 +55,7 @@
     <div class="logo">かげん<small>KAGEN · GRADE OF MEMBERSHIP</small></div>
     <div class="tag">どれだけ、属するか</div>
   </header>
-  <p class="lead">35°Cは「あたたかい」のか「熱い」のか。——どちらにも、<b>degree（程度）で</b>属している。
+  <p class="lead">33°Cは「あたたかい」のか「熱い」のか。——どちらにも、<b>degree（程度）で</b>属している。
   ひとつの値が、重なり合う言葉のカテゴリに <b>0.0〜1.0</b> でどれだけ属するか（＝Zadehの<b>所属度</b>, 1965）。
   値をドラッグして確かめて。所属度の<b>合計は1にならなくていい</b>——これが確率と違うところ。</p>
 
@@ -92,7 +92,7 @@ function mu(v,a,b,c,d){
 const DOMAINS={
   '温度': { unit:'°C', min:0, max:40, fmt:v=>v.toFixed(1)+'°C',
     sets:[ ['冷たい',0,0,6,15], ['ぬるい',10,17,21,26], ['あたたかい',22,27,31,35], ['熱い',31,37,40,40] ] },
-  '時刻': { unit:'時', min:0, max:24, fmt:v=>Math.floor(v)+':'+String(Math.round((v%1)*60)).padStart(2,'0'),
+  '時刻': { unit:'時', min:0, max:24, fmt:v=>{const minutes=Math.round(v*60);return Math.floor(minutes/60)+':'+String(minutes%60).padStart(2,'0');},
     sets:[ ['朝',4,6,9,12], ['昼',10,12,14,17], ['夕',15,17,19,21], ['夜',19,21,24,24] ] },
   '年齢': { unit:'歳', min:0, max:100, fmt:v=>Math.round(v)+'歳',
     sets:[ ['若い',0,0,22,38], ['中年',32,42,52,62], ['熟年',55,64,75,88], ['長老',78,88,100,100] ] },
@@ -132,7 +132,7 @@ function render(){
     (Math.abs(sum-1)<0.02?'（今回はたまたま1付近）':(sum>1?'（1を超えた＝重なって属している。確率なら不可能だが、ファジィでは自然）':'（1未満＝どの言葉にも midway。確率と違い、合計は束縛されない）'));
 }
 function drawChart(D,rv){
-  const W=640,H=260,padL=8,padR=8,padB=26,padT=10; const x0=padL,x1=W-padR,y0=H-padB,y1=padT;
+  const W=640,H=260,padL=8,padR=8,padB=26,padT=20; const x0=padL,x1=W-padR,y0=H-padB,y1=padT;
   const X=v=>x0+(v-D.min)/(D.max-D.min)*(x1-x0);
   const Y=m=>y0-m*(y0-y1);
   let h='';
@@ -157,7 +157,7 @@ function drawChart(D,rv){
   const svg=document.getElementById('chart'); svg.innerHTML=h;
   // drag on chart to set value
   svg.onpointerdown=e=>{ setFromX(e); svg.setPointerCapture(e.pointerId); svg.onpointermove=setFromX; };
-  svg.onpointerup=()=>{ svg.onpointermove=null; };
+  svg.onpointerup=svg.onpointercancel=svg.onlostpointercapture=()=>{ svg.onpointermove=null; };
   function setFromX(e){ const r=svg.getBoundingClientRect(); const px=(e.clientX-r.left)/r.width*W; const vv=(px-x0)/(x1-x0); val=Math.max(0,Math.min(1,vv)); render(); }
 }
 

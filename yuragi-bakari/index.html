@@ -124,6 +124,14 @@
 
   .philo{margin-top:30px;color:#6b6770;font-size:11.5px;line-height:1.7;text-align:center;letter-spacing:.02em}
   .philo b{color:var(--gold-dim)}
+@media(max-width:540px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .app>*{min-width:0}
+  .frow1{flex-wrap:wrap}
+  .fname{min-width:0;flex-basis:100%}
+  .frow2 input,.qitem .qt{min-width:0}
+  .fdel{margin-left:auto}
+}
 </style>
 </head>
 <body>
@@ -186,9 +194,11 @@ function aggregate(factors){
     const v = Number(f.value)  || 0;
     wsum += w; vsum += w * v;
   }
-  return wsum > 0 ? vsum / wsum : 0;
+  return wsum > 0 ? vsum / wsum : null;
 }
 function verdict(x){
+  if(x==null)return {label:"重み未設定",sub:"理由の重みを選ぶと、傾きが出ます。"};
+  x=[0.20,0.40,0.60,0.80].find(edge=>Math.abs(x-edge)<1e-12) ?? x;
   if (x < 0.20) return { label:"ほぼ No", sub:"秤は深く沈んでいる。" };
   if (x < 0.40) return { label:"どちらかといえば No", sub:"傾きは No 寄り。覆す要因はあるか。" };
   if (x < 0.60) return { label:"ゆらぎ — 保留の重さ", sub:"0.5 周辺。最も情報量の多い、決めつけない場所。" };
@@ -197,8 +207,26 @@ function verdict(x){
 }
 
 /* ---------- persistence ---------- */
+let savedQuestions=new Map();
 function save(){
-  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
+  try {
+    const latest=JSON.parse(localStorage.getItem(LS_KEY)||'null');
+    const rows=latest?.questions;
+    if(Array.isArray(rows)){
+      const other=new Map(rows.map(q=>[q.id,q]));
+      const current=new Set(state.questions.map(q=>q.id));
+      const added=rows.filter(q=>!savedQuestions.has(q.id)&&!current.has(q.id));
+      const merged=state.questions.flatMap(q=>{
+        if(savedQuestions.get(q.id)!==JSON.stringify(q))return [q];
+        const newer=other.get(q.id);
+        if(newer&&JSON.stringify(newer)===JSON.stringify(q))return [q];
+        return newer?[newer]:[];
+      });
+      state.questions=merged.concat(added);
+    }
+    localStorage.setItem(LS_KEY, JSON.stringify(state));
+    savedQuestions=new Map(state.questions.map(q=>[q.id,JSON.stringify(q)]));
+  }
   catch(e){ /* private mode etc. */ }
 }
 function load(){
@@ -237,7 +265,7 @@ function tryImportFromHash(){
 
 /* ---------- helpers ---------- */
 function current(){ return state.questions.find(q => q.id === state.currentId) || null; }
-function fmt(x){ return x.toFixed(2); }
+function fmt(x){ return x==null?"—":x.toFixed(2); }
 
 function copy(text, msg){
   const done = () => toast(msg || "コピーしました");
@@ -347,7 +375,9 @@ function renderFactor(q, f){
     const wb = document.createElement("button");
     wb.className = "wbtn" + (i===Number(f.weight)?" on":"");
     wb.textContent = i;
-    wb.addEventListener("click", ()=>{ f.weight=i; q.updated=Date.now(); save(); render(); });
+    wb.addEventListener("click", ()=>{ f.weight=i; q.updated=Date.now(); save();
+      for(const button of wsel.querySelectorAll('.wbtn'))button.classList.toggle('on',button===wb);
+      updateAgg(q); });
     wsel.appendChild(wb);
   }
 
@@ -414,7 +444,8 @@ function updateAgg(q){
   const vl = document.getElementById("vl");
   const vs = document.getElementById("vs");
   if (!big) return;
-  big.innerHTML = fmt(x) + ' <small>/ 1.00</small>';
+  big.innerHTML = x==null?'—':fmt(x) + ' <small>/ 1.00</small>';
+  for(const item of big.closest('#aggBox').querySelectorAll('.gauge,.scale'))item.style.display=x==null?'none':'';
   fill.style.width = (x*100).toFixed(1) + "%";
   const vd = verdict(x);
   vl.textContent = vd.label; vs.textContent = vd.sub;
@@ -480,8 +511,10 @@ document.getElementById("fileInput").addEventListener("change", (e)=>{
     try{
       const data = JSON.parse(rdr.result);
       if (data && Array.isArray(data.questions)){
-        for (const q of data.questions){ q.id=uid(); state.questions.unshift(q); }
-        state.currentId = state.questions[0].id;
+        const selected=data.questions.find(q=>q.id===data.currentId);
+        for(const q of data.questions)q.id=uid();
+        state.questions=data.questions.concat(state.questions);
+        if(data.questions.length)state.currentId=(selected||data.questions[0]).id;
       } else if (data && Array.isArray(data.factors)){
         data.id=uid(); state.questions.unshift(data); state.currentId=data.id;
       } else { toast("読み込める形式ではありません"); return; }
