@@ -362,7 +362,8 @@ function parseLine(line){
   const m=line.split(/\s*[\/,，、]\s*/); // 表記 / よみ
   return {disp:(m[0]||"").trim(), reading:(m[1]||"").trim()};
 }
-const overrides={}; // disp -> manual 意味 float
+const overrides=Object.create(null);
+const ovKey=(disp,reading)=>disp+"\n"+reading;
 
 function evaluate(){
   const raw=document.getElementById("cands").value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
@@ -376,7 +377,7 @@ function evaluate(){
     const o=scoreOnin(disp,reading);
     const im=scoreImi(disp,targets);
     const k=scoreKozo(disp);
-    const imiVal = (disp in overrides)? overrides[disp] : im.score;
+    const imiVal = overrides[ovKey(disp,reading)] ?? overrides[disp] ?? im.score;
     const comp = W[0]*o.score + W[1]*imiVal + W[2]*k.score;
     const moraReliable = reading ? true : (/[ぁ-んァ-ヴー]/.test(disp) && ![...disp].some(isKanji) && !/[A-Za-z]/.test(disp));
     const morae = moraify(reading||disp);
@@ -408,7 +409,7 @@ function render(items,W){
       </div>
       <div class="layers">
         ${layerHtml("音韻","おんいん",it.o.score)}
-        ${layerHtml("意味","いみ"+(it.disp in overrides?"・手動":""),it.imiVal)}
+        ${layerHtml("意味","いみ"+(ovKey(it.disp,it.reading) in overrides || it.disp in overrides?"・手動":""),it.imiVal)}
         ${layerHtml("構造","こうぞう",it.k.score)}
       </div>
       ${moraStrip(it)}
@@ -419,7 +420,7 @@ function render(items,W){
       </div>
       <div class="override" id="ov_${id}">
         <span>意味 Float</span>
-        <input type="range" min="0" max="100" value="${Math.round(it.imiVal*100)}" oninput="setOv('${esc(it.disp)}',this.value,'${id}')">
+        <input type="range" min="0" max="100" value="${Math.round(it.imiVal*100)}" oninput="setOv(${i},this.value)" onchange="finishOv(${i})">
         <b id="ovv_${id}">${it.imiVal.toFixed(2)}</b>
       </div>
       <div class="why" id="why_${id}">
@@ -438,17 +439,40 @@ function layerHtml(name,sub,v){
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toggleWhy(id){document.getElementById("why_"+id).classList.toggle("open");}
 function toggleOv(id){document.getElementById("ov_"+id).classList.toggle("open");}
-function setOv(disp,val,id){overrides[disp]=(+val)/100;document.getElementById("ovv_"+id).textContent=((+val)/100).toFixed(2);evaluate();}
+function setOv(i,val){
+  const {disp,reading}=window.__items[i];
+  overrides[ovKey(disp,reading)]=+val/100;
+  document.getElementById("ovv_c"+i).textContent=(+val/100).toFixed(2);
+  persist();
+}
+function finishOv(i){
+  const {disp,reading}=window.__items[i];
+  evaluate();
+  const next=window.__items.findIndex(it=>it.disp===disp&&it.reading===reading);
+  const panel=document.getElementById("ov_c"+next);
+  if(panel){panel.classList.add("open");panel.querySelector("input").focus({preventScroll:true});}
+}
 function copyOne(i){const it=window.__items[i];const t=`${it.disp}${it.reading?' ('+it.reading+')':''} — 編み込み強度 ${it.comp.toFixed(2)} ｜音韻${it.o.score.toFixed(2)} 意味${it.imiVal.toFixed(2)} 構造${it.k.score.toFixed(2)}`;copy(t);}
 
 /* ---------- 永続化（腐葉土：自動で消さない） ---------- */
 const KEY="mitsuami.v1";
+let localSnapshot;
 function persist(){
-  try{localStorage.setItem(KEY,JSON.stringify({
+  try{const local={
     cands:document.getElementById("cands").value,
     concept:document.getElementById("concept").value,
     w:[+w0.value,+w1.value,+w2.value], overrides
-  }));}catch(e){}
+  };
+  const updated={...local};
+  const saved=JSON.parse(localStorage.getItem(KEY)||'null');
+  if(saved && localSnapshot){
+    for(const key of Object.keys(local)){
+      if(JSON.stringify(local[key])===JSON.stringify(localSnapshot[key])&&Object.hasOwn(saved,key))updated[key]=saved[key];
+    }
+  }
+  localStorage.setItem(KEY,JSON.stringify(updated));
+  localSnapshot=JSON.parse(JSON.stringify(local));
+  }catch(e){}
 }
 function restore(){
   try{
@@ -635,7 +659,9 @@ function toast(m){const t=document.getElementById("toast");t.textContent=m;t.cla
 
 /* ---------- init ---------- */
 syncW();
-if(restore()) evaluate(); else render([],[0.34,0.33,0.33]);
+const loaded=restore();
+localSnapshot={cands:cands.value,concept:concept.value,w:[+w0.value,+w1.value,+w2.value],overrides:{...overrides}};
+if(loaded) evaluate(); else render([],[0.34,0.33,0.33]);
 </script>
 </body>
 </html>
