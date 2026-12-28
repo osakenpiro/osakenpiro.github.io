@@ -61,7 +61,7 @@
   .node-cup{fill:none;stroke:var(--gold-faint);stroke-width:1}
   .node-target{fill:none;stroke:var(--gold-dim);stroke-width:1.1;stroke-dasharray:2.5 3.5}
   .node-fill{fill:var(--gold);transition:r .28s cubic-bezier(.22,1,.36,1),opacity .28s}
-  .node-sel{fill:none;stroke:var(--gold);stroke-width:1.4;opacity:.9}
+  .node-sel{fill:none;stroke:var(--gold);stroke-width:1.4}
   .node-val{fill:var(--ink-mute);font-size:9px;text-anchor:middle;font-family:ui-monospace,monospace}
   .node-val.hot{fill:var(--gold)}
   .ring-line{fill:none;stroke:var(--gold-faint);stroke-width:1}
@@ -429,7 +429,14 @@ function afterMove() {
 }
 
 function loadBest() { try { return JSON.parse(localStorage.getItem('wanori.v0.best') || '{}'); } catch (e) { return {}; } }
-function saveBest() { try { localStorage.setItem('wanori.v0.best', JSON.stringify(best)); } catch (e) {} }
+function saveBest() { try { const prev=loadBest();for(const k in prev)if(!best[k]||prev[k].m>best[k].m)best[k]=prev[k];((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})('wanori.v0.best', JSON.stringify(best)); } catch (e) {} }
 
 /* ---------- events ---------- */
 $('amt').addEventListener('input', draw);

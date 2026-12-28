@@ -210,6 +210,7 @@ function tap(){
 function endGame(){
   state="end";
   var tot=scores.reduce(function(a,b){return a+b;},0),avg=scores.length?tot/scores.length:0;
+  try{var saved=localStorage.getItem(LS);if(saved!=null&&Number.isFinite(+saved))best=+saved;}catch(_){}
   var isBest=(best==null||avg>best);if(isBest){best=avg;try{localStorage.setItem(LS,String(best));}catch(e){}}
   $("#screen").innerHTML=
     '<div class="sublabel" style="margin:0 0 6px">'+ROUNDS+'ラウンド '+(mode==="bool"?"二値":"連続")+'</div>'+
@@ -234,7 +235,7 @@ function setMode(m){mode=m;Array.prototype.forEach.call(document.querySelectorAl
 
 function init(){
   stars();startScreen();
-  $("#stage").addEventListener("pointerdown",function(ev){ev.preventDefault();tap();});
+  $("#stage").addEventListener("pointerdown",function(ev){if(ev.button!==0||ev.isPrimary===false)return;ev.preventDefault();tap();});
   addEventListener("keydown",function(ev){if(ev.code==="Space"||ev.key===" "){ev.preventDefault();if(state==="idle")beginGame();else tap();}});
   Array.prototype.forEach.call(document.querySelectorAll("#mode button"),function(b){b.onclick=function(){setMode(b.dataset.mode);};});
 }

@@ -387,8 +387,36 @@ function phaseLabel(round){
   let raf = null;     // animation handle
   let frozen = true;  // needle stopped?
 
-  function loadBest(){ const v = +localStorage.getItem(LS_KEY); return Number.isFinite(v)?v:0; }
-  function saveBest(v){ try{ localStorage.setItem(LS_KEY, String(v)); }catch(e){} }
+  let memoryBest = 0, bestReadable = false, pendingBest = false;
+  const maximumBest = Array.from({length:ROUNDS}, (_,i)=>
+    MAX_SCORE + Math.round(MAX_SCORE * comboBonus(i+1))).reduce((a,b)=>a+b,0);
+  function loadBest(){
+    bestReadable = false;
+    try{
+      const v = Number(localStorage.getItem(LS_KEY));
+      bestReadable = true;
+      if(Number.isInteger(v) && v>=0 && v<=maximumBest) memoryBest = Math.max(memoryBest,v);
+      // A previous save failed. Retry only after a successful read and keep a newer high score.
+      if(pendingBest){
+        if(v === memoryBest) pendingBest = false;
+        else saveBest(memoryBest);
+      }
+    }catch(e){}
+    return memoryBest;
+  }
+  function saveBest(v){
+    memoryBest = Math.max(memoryBest,v);
+    pendingBest = true;
+    if(!bestReadable) return;
+    try{ ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(LS_KEY, String(memoryBest)); pendingBest = false; }catch(e){}
+  }
 
   function buildTicks(){
     el.ticks.innerHTML = '';
@@ -631,6 +659,7 @@ function phaseLabel(round){
 
   // global tap/click anywhere on stage to freeze (feels responsive)
   el.stage.addEventListener('pointerdown', (e)=>{
+    if(e.button!==0||!e.isPrimary)return;
     if(e.target.closest('button')) return;
     if(!el.startOv.classList.contains('hide')) return;
     if(!el.endOv.classList.contains('hide')) return;

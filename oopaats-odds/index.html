@@ -651,7 +651,7 @@
   <!-- ============ SCREEN 4: 較正結果 ============ -->
   <section id="screen-finale" class="screen">
     <div class="finale-head">
-      <div class="finale-total-label">合計スコア（満点5400）</div>
+      <div class="finale-total-label">合計スコア（満点<span id="max-score">—</span>）</div>
       <div class="finale-total" id="finale-total">0</div>
       <div class="finale-best-row" id="finale-best-row">ベスト: —</div>
     </div>
@@ -887,6 +887,11 @@
   }
   function safeSetItem(key, value){
     try{
+      const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
       window.localStorage.setItem(key, value);
       return true;
     }catch(e){
@@ -1343,6 +1348,15 @@
      ============================================================ */
   function init(){
     buildStars();
+    // Sum the actual best reachable point value of each card at step 0.01.
+    const maxScore = CARDS.reduce(function(sum, card){
+      let high = 0;
+      for(let x = 0; x <= 100; x++){
+        high = Math.max(high, scoreCard(x / 100, card.besshu, card.ronsou));
+      }
+      return sum + high;
+    }, 0);
+    document.getElementById('max-score').textContent = maxScore;
     renderEntry();
 
     document.getElementById('btn-start').addEventListener('click', startGame);

@@ -336,7 +336,7 @@ function analyzeFloats(values, questions){
   for(let i=0;i<n;i++){
     const v = values[i];
     sum += v;
-    const d = Math.abs(v - 0.5);
+    const d = Math.round(Math.abs(v - 0.5)*100)/100;
     if(d > exDist){ exDist = d; exIdx = i; }       // strict > => lowest index on tie
     if(d < neDist){ neDist = d; neIdx = i; }       // strict < => lowest index on tie
   }
@@ -413,7 +413,7 @@ if (typeof document !== "undefined"){
     slider.addEventListener("input", () => {
       const v = parseFloat(slider.value);
       valEl.textContent = v.toFixed(2);
-      const d = Math.abs(v - 0.5);
+      const d = Math.round(Math.abs(v - 0.5)*100)/100;
       valEl.classList.toggle("mid", d < 0.08);
       tagEl.textContent = describeValue(v, q);
       if(!touched[i]){ touched[i] = true; updateProgress(); }
@@ -421,7 +421,7 @@ if (typeof document !== "undefined"){
   });
 
   function describeValue(v, q){
-    const d = Math.abs(v - 0.5);
+    const d = Math.round(Math.abs(v - 0.5)*100)/100;
     if(d < 0.08) return "まんなか";
     const side = v < 0.5 ? q.left : q.right;
     if(d > 0.42) return `振り切り：${side}`;
@@ -588,7 +588,14 @@ if (typeof document !== "undefined"){
   document.getElementById("seeResult").addEventListener("click", () => {
     const values = currentValues();
     render(values, false);
-    try{ localStorage.setItem(STORE_KEY, JSON.stringify({values, t:Date.now()})); }catch(e){}
+    try{ ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(STORE_KEY, JSON.stringify({values, t:Date.now()})); }catch(e){}
   });
 
   document.getElementById("restart").addEventListener("click", () => {
@@ -633,7 +640,7 @@ if (typeof document !== "undefined"){
         const s = document.getElementById("s-"+q.id);
         s.value = String(v);
         document.getElementById("v-"+q.id).textContent = v.toFixed(2);
-        document.getElementById("v-"+q.id).classList.toggle("mid", Math.abs(v-0.5)<0.08);
+        document.getElementById("v-"+q.id).classList.toggle("mid", Math.round(Math.abs(v-0.5)*100)/100<0.08);
         document.getElementById("t-"+q.id).textContent = describeValue(v, q);
         touched[i] = true;
       });

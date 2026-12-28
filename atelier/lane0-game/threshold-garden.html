@@ -415,7 +415,14 @@ function loadProgress(){
   try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || {cleared:[],reached:1}; }
   catch(e){ return {cleared:[],reached:1}; }
 }
-function saveProgress(p){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(p)); }catch(e){} }
+function saveProgress(p){ try{ const old=loadProgress();p.cleared=[...new Set([...old.cleared,...p.cleared])];p.reached=Math.max(old.reached,p.reached);((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(STORE_KEY, JSON.stringify(p)); }catch(e){} }
 
 let progress = loadProgress();
 let curLevelId = Math.min(progress.reached || 1, LEVELS.length);
@@ -635,6 +642,7 @@ function render(){
 
   // clear check
   const cleared = allDemandsMet(board, level, tau, localThresholds);
+  $('nextbtn').disabled=!cleared;
   if(cleared && !solvedThisView){
     solvedThisView = true;
     onClear();

@@ -239,11 +239,21 @@ cv.addEventListener('pointerup', endTouch); cv.addEventListener('pointercancel',
 function save(obj) {
   try {
     const s = JSON.stringify(obj);
-    for (let i = 0; i < 2; i++) { localStorage.setItem(STORAGE_KEY, s); if (localStorage.getItem(STORAGE_KEY) === s) return { ok: true }; }   // 他タブ競合は1回だけやり直す
+    for (let i = 0; i < 2; i++) { ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(STORAGE_KEY, s); if (localStorage.getItem(STORAGE_KEY) === s) return { ok: true }; }   // 他タブ競合は1回だけやり直す
     throw new Error('read-back mismatch');
   } catch (e) { try { console.warn('save failed:', e); } catch (_) {} return { ok: false, reason: 'この端末では記録を残せません' }; }   // 理由の生文字列は画面に出さない
 }
-function load() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch { return null; } }
+function load() {
+  for(let n=0;n<2;n++)try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'null')||{}}catch{}
+  return null;
+}
 
 // ---- ゲーム本体 ----
 function start() {
@@ -256,10 +266,10 @@ function start() {
 }
 function finish() {
   state = 'results'; bump = null; pulse = null;
-  const prev = load() || {};
+  const stored=load(),prev=stored||{};
   const num = (v) => (typeof v === 'number' && isFinite(v)) ? v : null;   // 欠損・型不一致の旧保存に耐える（edge）
   const rec = { v: 1, laps: Math.min(9999, Math.max(0, Math.floor(num(prev.laps) || 0)) + 1), screens: visited.size, near: Math.min(num(prev.near) ?? 99, nearest), seen: Math.max(num(prev.seen) || 0, seenLights.size), at: Date.now() };
-  const r = save(rec);
+  const r = stored ? save(rec) : {ok:false,reason:'この端末では記録を残せません'};
   const near = nearest >= 99 ? '' : `いちばん近づいた灯りまで、あと ${nearest} 歩。`;                 // 数字はこれひとつ
   const line1 = `地図を一周した。行けなかった場所のほうが、多かった。${near}`;
   hud.textContent = r.ok ? `${line1} 記録した（${rec.laps}周目）` : `${line1} 保存できていません（${r.reason}）`;

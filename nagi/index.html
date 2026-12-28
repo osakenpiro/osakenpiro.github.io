@@ -63,6 +63,8 @@ header{text-align:center;margin-bottom:18px}
 .note{font-size:.72rem;color:var(--fg-3);line-height:1.8;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:13px 15px;margin-top:16px}
 .note b{color:var(--parchment);font-weight:400}
 .foot{text-align:center;margin-top:22px;color:var(--dim);font-size:.7rem;line-height:2}
+.sl,.sl input{min-width:0}
+@media(max-width:540px){.sliders{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -155,7 +157,7 @@ function fmtTime(s){var m=Math.floor(s/60);return m+":"+("0"+(s%60)).slice(-2);}
 function renderStats(){
   $("#st-cyc").textContent=sessionCyc;
   $("#st-total").textContent=total;
-  $("#st-time").textContent=fmtTime(running?Math.floor((now()-startT)/1000):0);
+  $("#st-time").textContent=fmtTime(running?Math.floor((now()-wallStart)/1000):0);
 }
 function setHalo(value){
   var maxR=300,minR=120;
@@ -180,7 +182,14 @@ function loop(){
   var elapsed=(now()-startT)/1000;
   var L=cycleLen(p);
   var cyc=L>0?Math.floor(elapsed/L):0;
-  if(cyc>lastCycle){sessionCyc+=(cyc-lastCycle);total+=(cyc-lastCycle);lastCycle=cyc;try{localStorage.setItem(LS_TOTAL,String(total));}catch(e){}}
+  if(cyc>lastCycle){sessionCyc+=(cyc-lastCycle);try{total=Number(localStorage.getItem(LS_TOTAL))||0;}catch(_){}total+=(cyc-lastCycle);lastCycle=cyc;try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(LS_TOTAL,String(total));}catch(e){}}
   var b=breathAt(elapsed,p);
   setHalo(b.value);
   $("#phase").textContent=phaseLabel(b.phase);
@@ -191,15 +200,24 @@ function loop(){
 }
 function start(){
   if(ac&&ac.resume)ac.resume();
-  running=true;startT=now();lastCycle=0;lastPhase=null;$("#toggle").textContent="やめる";$("#hint").textContent="輪に合わせて";
+  running=true;startT=now();wallStart=startT;lastCycle=0;lastPhase=null;$("#toggle").textContent="やめる";$("#hint").textContent="輪に合わせて";
   raf=requestAnimationFrame(loop);
 }
 function stop(){
   running=false;cancelAnimationFrame(raf);$("#toggle").textContent="はじめる";
   $("#phase").textContent="ナギ";$("#count").textContent="—";$("#hint").textContent="おつかれさま";setHalo(0.18);renderStats();
 }
+function changeP(next){
+  if(running){
+    const tick=now();
+    const phase=Math.max(0,(tick-startT)/(cycleLen(p)*1000));
+    startT=tick-phase*cycleLen(next)*1000;
+  }
+  p=next;
+}
+var wallStart=0;
 function setP(arr){
-  p={inhale:arr[0],hold1:arr[1],exhale:arr[2],hold2:arr[3]};
+  changeP({inhale:arr[0],hold1:arr[1],exhale:arr[2],hold2:arr[3]});
   $("#s-in").value=p.inhale;$("#s-h1").value=p.hold1;$("#s-ex").value=p.exhale;$("#s-h2").value=p.hold2;
   $("#v-in").textContent=p.inhale;$("#v-h1").textContent=p.hold1;$("#v-ex").textContent=p.exhale;$("#v-h2").textContent=p.hold2;
 }
@@ -208,7 +226,7 @@ function syncPresetHighlight(){
   Array.prototype.forEach.call(document.querySelectorAll("#presets button"),function(b){b.classList.toggle("on",b.dataset.p===key);});
 }
 function readSliders(){
-  p={inhale:+$("#s-in").value,hold1:+$("#s-h1").value,exhale:+$("#s-ex").value,hold2:+$("#s-h2").value};
+  changeP({inhale:+$("#s-in").value,hold1:+$("#s-h1").value,exhale:+$("#s-ex").value,hold2:+$("#s-h2").value});
   $("#v-in").textContent=p.inhale;$("#v-h1").textContent=p.hold1;$("#v-ex").textContent=p.exhale;$("#v-h2").textContent=p.hold2;
   syncPresetHighlight();
 }
@@ -225,7 +243,7 @@ function stars(){
 function init(){
   stars();setHalo(0.18);renderStats();
   $("#toggle").onclick=function(){running?stop():start();};
-  $("#reset").onclick=function(){sessionCyc=0;startT=now();lastCycle=0;renderStats();};
+  $("#reset").onclick=function(){sessionCyc=0;startT=now();wallStart=startT;lastCycle=0;renderStats();};
   $("#tone").addEventListener("change",function(){toneOn=this.checked;if(toneOn&&!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}});
   ["s-in","s-h1","s-ex","s-h2"].forEach(function(id){$("#"+id).addEventListener("input",readSliders);});
   Array.prototype.forEach.call(document.querySelectorAll("#presets button"),function(b){b.onclick=function(){setP(b.dataset.p.split(",").map(Number));syncPresetHighlight();};});

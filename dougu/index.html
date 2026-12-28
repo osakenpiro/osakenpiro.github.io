@@ -134,10 +134,33 @@ var TOOLS = [
 ];
 
 var CK="dougu_counts_v1", MK="dougu_mode_v1";
-function counts(){ try{return JSON.parse(localStorage.getItem(CK))||{};}catch(e){return {};} }
-function saveCounts(c){ localStorage.setItem(CK, JSON.stringify(c)); }
-function mode(){ return localStorage.getItem(MK) || "freq"; }
-function setMode(m){ localStorage.setItem(MK, m); paintModes(); render(); }
+function storedCounts(){
+  try{
+    const raw=localStorage.getItem(CK);
+    if(raw===null)return {};
+    const c=JSON.parse(raw);
+    return c && typeof c==="object" && !Array.isArray(c) &&
+      Object.values(c).every(n=>Number.isSafeInteger(n) && n>=0) ? c : null;
+  }catch(e){return null;}
+}
+function counts(){return storedCounts()||{};}
+function saveCounts(c){ ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(CK, JSON.stringify(c)); }
+var sorting="freq", allowSave=true;
+try{ if(localStorage.getItem(MK)==="def") sorting="def"; }
+catch(e){ allowSave=false; }
+function mode(){ return sorting; }
+function setMode(m){
+  sorting=m;
+  if(allowSave){ try{ localStorage.setItem(MK,m); }catch(e){ allowSave=false; } }
+  paintModes(); render();
+}
 
 function ordered(){
   var c=counts();
@@ -167,7 +190,10 @@ function render(){
       '<div class="cnt">'+(n>0?('×<b>'+n+'</b>'):'')+'</div>'+
       (n>0?('<div class="fval">'+fv+'</div>'):'');
     a.addEventListener("click", function(){
-      var cc=counts(); cc[t.id]=(cc[t.id]||0)+1; saveCounts(cc);
+      var cc=storedCounts();
+      if(!cc || cc[t.id]===Number.MAX_SAFE_INTEGER)return;
+      cc[t.id]=(cc[t.id]||0)+1;
+      try{saveCounts(cc);}catch(e){return;}
       // freqモードなら開いた直後に並びへ反映（使うほど上）
       setTimeout(render, 120);
     });

@@ -1013,6 +1013,11 @@ function renderStateBar(isEnd){
 /* =========================================================
    localStorage collection
    ========================================================= */
+function esc(value){
+  const el=document.createElement('span');
+  el.textContent=String(value);
+  return el.innerHTML;
+}
 function loadSeen(){
   try{
     var raw = localStorage.getItem(LS_KEY);
@@ -1022,7 +1027,14 @@ function loadSeen(){
 function markSeen(id){
   try{
     var seen = loadSeen();
-    if(!seen[id]){ seen[id] = true; localStorage.setItem(LS_KEY, JSON.stringify(seen)); }
+    if(!seen[id]){ seen[id] = true; ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(LS_KEY, JSON.stringify(seen)); }
   }catch(e){ /* ignore */ }
 }
 

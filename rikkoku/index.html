@@ -607,6 +607,8 @@ function attachListeners() {
     if (rb) rb.onclick = () => { const s = loadSave(); if (s) { game = s; render(); } };
   } else if (screen === 'select') {
     document.querySelectorAll('.char-card').forEach(card => {
+      card.tabIndex=0;card.setAttribute('role','button');
+      card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)card.click();}});
       card.onclick = () => {
         const idx = +card.dataset.idx;
         const proto = PLAYABLE_CHARS[idx];
@@ -845,7 +847,14 @@ function victory() {
 }
 
 const SAVE_KEY = 'rikkoku-save-v1';
-function saveGame(){ try{ localStorage.setItem(SAVE_KEY, JSON.stringify(game)); }catch(e){} }
+function saveGame(){ try{ ((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(SAVE_KEY, JSON.stringify(game)); }catch(e){} }
 function loadSave(){ try{ const s=localStorage.getItem(SAVE_KEY); return s?JSON.parse(s):null; }catch(e){ return null; } }
 function clearSave(){ try{ localStorage.removeItem(SAVE_KEY); }catch(e){} }
 function hasResumableSave(){ const s=loadSave(); return !!(s && s.player && ['map','battle','result'].includes(s.screen)); }
