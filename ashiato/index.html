@@ -191,9 +191,17 @@ function idbGet(k){ return idb().then(db=>new Promise((res,rej)=>{ const tx=db.t
 function idbDel(k){ return idb().then(db=>new Promise((res,rej)=>{ const tx=db.transaction("photos","readwrite"); tx.objectStore("photos").delete(k); tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error); })); }
 
 /* ---------- posts (localStorage) ---------- */
-let posts=[];
-function loadPosts(){ try{ posts=JSON.parse(localStorage.getItem(LSK)||"[]"); }catch(e){ posts=[]; } }
-function savePosts(){ try{ localStorage.setItem(LSK, JSON.stringify(posts)); }catch(e){ toast("保存できませんでした（容量？）"); } }
+let posts=[], knownPosts=new Set();
+function loadPosts(){ try{ posts=JSON.parse(localStorage.getItem(LSK)||"[]"); }catch(e){ posts=[]; } knownPosts=new Set(posts.map(p=>p.id)); }
+function savePosts(){ try{
+  const latest=new Map(JSON.parse(localStorage.getItem(LSK)||'[]').map(p=>[p.id,p]));
+  posts=posts.filter(p=>!knownPosts.has(p.id)||latest.has(p.id));
+  const seen=new Set(posts.map(p=>p.id));
+  for(const p of latest.values())if(!knownPosts.has(p.id)&&!seen.has(p.id)){
+    posts.push(p);seen.add(p.id);
+  }
+  localStorage.setItem(LSK, JSON.stringify(posts));
+  knownPosts=seen; }catch(e){ toast("保存できませんでした（容量？）"); } }
 function decayAll(){
   const now=Date.now();
   for(const p of posts){
@@ -421,7 +429,7 @@ async function importAll(e){
     const d=JSON.parse(await f.text());
     if(d.app!=="ashiato" || !Array.isArray(d.posts)) throw 0;
     const have=new Set(posts.map(p=>p.id)); let n=0;
-    for(const p of d.posts){ if(!have.has(p.id)){ posts.push(p); n++; if(d.photos && d.photos[p.id]) await idbPut(p.id,d.photos[p.id]); } }
+    for(const p of d.posts){ if(!have.has(p.id)){ have.add(p.id); posts.push(p); n++; if(d.photos && d.photos[p.id]) await idbPut(p.id,d.photos[p.id]); } }
     savePosts(); renderPins(); renderZukan(); toast(`読み込みました（+${n}）`);
   }catch(err){ toast("読み込めませんでした（形式違い？）"); }
   e.target.value="";

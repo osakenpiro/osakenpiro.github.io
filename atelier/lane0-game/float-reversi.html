@@ -381,7 +381,37 @@ let store={ mode:'cpu', best:null, showValues:false, difficulty:'normal' };
 const DIFF_DEPTH={ easy:1, normal:2 };
 const DIFF_BRANCH={ easy:12, normal:12 };
 try{ const raw=localStorage.getItem(LS_KEY); if(raw) store=Object.assign(store,JSON.parse(raw)); }catch(e){}
-function persist(){ try{ localStorage.setItem(LS_KEY,JSON.stringify(store)); }catch(e){} }
+let lastLocal;
+try{lastLocal=JSON.parse(localStorage.getItem(LS_KEY))}catch(_){}
+function storeEdit(value){
+  const key=LS_KEY;
+  const rawSaved=localStorage.getItem(key);
+  let remote, conflict=false;
+  try{remote=JSON.parse(rawSaved)}catch(_){conflict=true}
+  const local=JSON.parse(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // Only apply changes made in this tab since its last local snapshot.
+  function merge(a,b,c){
+    if(same(b,a))return c;
+    if(same(c,a)||same(b,c))return b;
+    if([a,b,c].every(Array.isArray) && a.length===b.length && a.length===c.length)
+      return a.map((x,j)=>merge(x,b[j],c[j]));
+    if([a,b,c].every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      const out={...c};
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)]))
+        Object.defineProperty(out,k,{value:merge(a[k],b[k],c[k]),enumerable:true,configurable:true,writable:true});
+      return out;
+    }
+    conflict=true;
+    return b;
+  }
+  const result=remote==null?local:merge(lastLocal,local,remote);
+  if(conflict)localStorage.setItem(key+'.previous',rawSaved);
+  localStorage.setItem(key,JSON.stringify(result));
+  lastLocal=local;
+}
+lastLocal??=structuredClone(store);
+function persist(){ try{ storeEdit(JSON.stringify(store)); }catch(e){} }
 
 let board, turn, gameOver, lastMove, cpuThinking, lastCaptured;
 const boardEl=document.getElementById('board');
@@ -504,10 +534,13 @@ function afterTurn(){
   maybeCpu();
 }
 
+let cpuTimer=null;
 function maybeCpu(){
   if(store.mode!=='cpu' || turn!=='B' || gameOver) return;
   cpuThinking=true; render();
-  setTimeout(()=>{
+  cpuTimer=setTimeout(()=>{
+    cpuTimer=null;
+    if(gameOver || !cpuThinking || store.mode!=='cpu' || turn!=='B')return;
     const depth=DIFF_DEPTH[store.difficulty]||1;
     const branch=DIFF_BRANCH[store.difficulty]||12;
     const mv=cpuChooseMove(board,'B',K,depth,branch);
@@ -560,6 +593,7 @@ function refreshBestMeta(){
 }
 
 function newGame(){
+  clearTimeout(cpuTimer);cpuTimer=null;
   board=makeBoard(); turn='A'; gameOver=false; lastMove=null; cpuThinking=false; lastCaptured=null;
   document.getElementById('overlay').classList.remove('show');
   render();

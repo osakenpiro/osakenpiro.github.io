@@ -119,20 +119,34 @@ const STORAGE_KEY='namakedooshi-v1';
 const $=s=>document.querySelector(s);
 const STEPS=[{v:0,em:'✕',l:'0'},{v:.25,em:'◔',l:'¼'},{v:.5,em:'◑',l:'½'},{v:.75,em:'◕',l:'¾'},{v:1,em:'●',l:'満'}];
 const DECAY=0.8; // momentum: 1日0.0で勢いは20%減（崩れず薄まる）
+let volatile=false;
 let data=load();
 
 function load(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY))||{habits:[]};}catch(e){return{habits:[]};}}
-function save(){localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}
+function save(){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(data));volatile=false;}
+  catch(_){volatile=true;toast('この画面内のみ。保存できませんでした');}
+}
+const pendingWrites=new Set();
+window.addEventListener('pagehide',()=>{ for(const write of pendingWrites)write(); });
+function update(change){
+  const write=()=>{if(!pendingWrites.delete(write))return;if(!volatile)data=load();TODAY=ds(new Date());change();save();render();};
+  pendingWrites.add(write);
+  return navigator.locks ? navigator.locks.request(STORAGE_KEY,write) : write();
+}
+window.addEventListener('storage',e=>{if(!volatile&&e.key===STORAGE_KEY){data=load();render();}});
 function uid(){return Math.random().toString(36).slice(2,8);}
 function ds(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-const TODAY=ds(new Date());
+let TODAY=ds(new Date());
 
 function dayBack(n){const d=new Date();d.setDate(d.getDate()-n);return ds(d);}
 function momentum(h){let m=0;for(let i=27;i>=0;i--){const v=h.log[dayBack(i)]||0;m=m*DECAY+v*(1-DECAY);}return m;}
 function effDays(h){return Object.values(h.log).reduce((a,b)=>a+b,0);}
 
 function render(){
+  TODAY=ds(new Date());
   $('#today').textContent='今日 '+TODAY+'（今日、どれくらいやった？）';
+  const focused=document.activeElement?.dataset;
   const wrap=$('#habits');wrap.innerHTML='';
   if(!data.habits.length){wrap.innerHTML='<div class="empty">まだ習慣がありません。下で足してね。</div>';return;}
   data.habits.forEach(h=>{
@@ -150,21 +164,22 @@ function render(){
       </div>
       <div class="heat">${heat}</div>`;
     wrap.appendChild(el);
+    if(focused?.id===h.id)Array.from(el.querySelectorAll('button[data-v]')).find(x=>x.dataset.v===focused.v)?.focus({preventScroll:true});
   });
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
 
 $('#habits').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.del){data.habits=data.habits.filter(x=>x.id!==b.dataset.del);save();render();return;}
-  if(b.dataset.id){const h=data.habits.find(x=>x.id===b.dataset.id);if(!h)return;
+  if(b.dataset.del)return update(()=>{data.habits=data.habits.filter(x=>x.id!==b.dataset.del);});
+  if(b.dataset.id)update(()=>{const h=data.habits.find(x=>x.id===b.dataset.id);if(!h)return;
     const v=+b.dataset.v;h.log[TODAY]=(h.log[TODAY]===v)?undefined:v;if(h.log[TODAY]===undefined)delete h.log[TODAY];
-    save();render();}
+  });
 });
-function addHabit(){const n=$('#newhabit').value.trim();if(!n)return;data.habits.push({id:uid(),name:n,log:{}});$('#newhabit').value='';save();render();}
+function addHabit(){const n=$('#newhabit').value.trim();if(!n)return;$('#newhabit').value='';update(()=>data.habits.push({id:uid(),name:n,log:{}}));}
 $('#add').onclick=addHabit;
 $('#newhabit').addEventListener('keydown',e=>{if(e.key==='Enter')addHabit();});
-$('#reset').onclick=()=>{if(confirm('すべての習慣と記録を消します。よい？')){data={habits:[]};save();render();toast('全消去しました');}};
+$('#reset').onclick=()=>{if(confirm('すべての習慣と記録を消します。よい？')){update(()=>{data={habits:[]};});toast('全消去しました');}};
 function shareText(){
   if(!data.habits.length){toast('習慣を足してね');return null;}
   const lines=data.habits.map(h=>`・${h.name}：勢い${Math.round(momentum(h)*100)}%（実効${effDays(h).toFixed(1)}日）`).join('\n');
@@ -178,7 +193,9 @@ $('#sharex').onclick=()=>{const txt=shareText();if(!txt)return;window.open('http
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),1700);}
 
 // seed example on first visit
-if(!data.habits.length){data.habits=[{id:uid(),name:'散歩',log:{}},{id:uid(),name:'執筆',log:{}}];save();}
+let firstVisit=true;
+try{ firstVisit=localStorage.getItem(STORAGE_KEY)===null; }catch(_){ volatile=true; }
+if(firstVisit)update(()=>{if(!data.habits.length)data.habits=[{id:uid(),name:'散歩',log:{}},{id:uid(),name:'執筆',log:{}}];});
 render();
 </script>
 

@@ -197,28 +197,49 @@ function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g
 function bodyLines(raw){return raw.split('\n').filter(l=>!/^\s*#{1,6}\s/.test(l)).join('\n');}
 function noWS(s){return s.replace(/\s/g,'');}
 
+function dialogueChunks(text){
+  const parts=[],stack=[];
+  let mark=0;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='「'||c==='『'){
+      if(!stack.length){parts.push({text:text.slice(mark,i),quoted:false});mark=i;}
+      stack.push(c==='「'?'」':'』');
+    }else if(stack.length&&c===stack[stack.length-1]){
+      stack.pop();
+      if(!stack.length){parts.push({text:text.slice(mark,i+1),quoted:true});mark=i+1;}
+    }
+  }
+  parts.push({text:text.slice(mark),quoted:false});
+  return parts;
+}
+function prose(text){return dialogueChunks(text).map(p=>p.quoted?'\n':p.text).join('');}
+function reducedProse(text){
+  return dialogueChunks(text).map(p=>p.quoted?p.text:p.text.split('\n').map(s=>/^\s*#{1,6}\s/.test(s)?s:reduceExcess(s)).join('\n')).join('');
+}
+
 function analyze(raw){
   const c=cfg();
-  const body=bodyLines(raw);
+  const full=bodyLines(raw), body=prose(full), fullLength=noWS(full).length;
   const chars=noWS(body).length||0;
   const commas=(body.match(/、/g)||[]).length;
   const periods=(body.match(/。/g)||[]).length;
   const commaPct=chars? commas/chars*100 :0;
   const density=chars? (commas+periods)/chars*100 :0;
   // sentences
-  const sents=body.split('。').map(s=>s.trim()).filter(s=>noWS(s).length>0);
+  const sents=full.split('。').map(s=>s.trim()).filter(s=>/[^\s」』]/.test(s));
   const sentCount=sents.length||0;
-  const avgLen=sentCount? chars/sentCount :0;
+  const avgLen=sentCount? fullLength/sentCount :0;
   // dialogue
-  let dlg=0;(body.match(/[「『][^」』]*[」』]/g)||[]).forEach(m=>dlg+=noWS(m).length);
-  const dialogPct=chars? dlg/chars*100 :0;
+  const dlg=fullLength-chars;
+  const dialogPct=fullLength? dlg/fullLength*100 :0;
   // long sentences
   const longSents=sents.filter(s=>noWS(s).length>c.long);
   // excess comma patterns
   const reSubj=/([一-龠ぁ-んァ-ヴー一-龥A-Za-z0-9]{1,8})(は|が)、/g;
   const reObj=/(を|に|へ)、/g;
   let excess=0;
-  sents.forEach(s=>{
+  body.split('。').forEach(s=>{
     excess+=(s.match(reSubj)||[]).length;
     excess+=(s.match(reObj)||[]).length;
     if((s.match(/、/g)||[]).length>=3) excess+=1; // triple-comma sentence
@@ -247,25 +268,29 @@ function analyze(raw){
 
 function reduceExcess(t){return t.replace(/([一-龠ぁ-んァ-ヴー一-龥A-Za-z0-9]{1,8})(は|が)、/g,'$1$2').replace(/(を|に|へ)、/g,'$1');}
 function renderHL(raw,a){
-  const c=a.c;
-  // operate on body (heading lines removed for fairness but show original-ish)
-  const body=bodyLines(raw);
-  const parts=body.split('。');
-  let html='';
-  parts.forEach((sRaw,i)=>{
-    const hasPeriod = i<parts.length-1;
-    let s=esc(sRaw);
-    // excess comma highlight
-    s=s.replace(/([一-龠ぁ-んァ-ヴー一-龥A-Za-z0-9]{1,8})(は|が)、/g,'$1$2<span class="cflag">、</span>');
-    s=s.replace(/(を|に|へ)、/g,'$1<span class="cflag">、</span>');
-    // pov structure tags
-    s=s.replace(/(【[^】]*】|〔[^〕]*〕)/g,'<span class="pov">$1</span>');
-    c.pov.forEach(w=>{ if(w){const re=new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','g'); s=s.replace(re,'<span class="pov">$1</span>');}});
-    const isLong=noWS(sRaw).length>c.long;
-    const txt=s+(hasPeriod?'。':'');
-    html+= isLong? `<span class="sent long">${txt}</span>` : `<span class="sent">${txt}</span>`;
-  });
-  return html;
+  const c=a.c, body=bodyLines(raw);
+  const chunks=dialogueChunks(body);
+  const words=c.pov.filter(Boolean).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const pattern=new RegExp(['【[^】]*】','〔[^〕]*〕','<[^<>\\n]{1,30}>',...words].join('|'),'g');
+  const mark=s=>esc(s).replace(/([一-龠ぁ-んァ-ヴー一-龥A-Za-z0-9]{1,8}(?:は|が)|[をにへ])、/g,'$1<span class="cflag">、</span>');
+  const highlight=s=>{
+    let out='', i=0;
+    for(const m of s.matchAll(pattern)){
+      out+=mark(s.slice(i,m.index))+'<span class="pov">'+esc(m[0])+'</span>';i=m.index+m[0].length;
+    }
+    return out+mark(s.slice(i));
+  };
+  let html='', line='', rawLine='';
+  for(const chunk of chunks){
+    for(const part of chunk.text.split(/(?<=。)/)){
+      rawLine+=part; line+=chunk.quoted?esc(part):highlight(part);
+      if(part.endsWith('。')){
+        html+='<span class="sent'+(noWS(rawLine.slice(0,-1)).length>c.long?' long':'')+'">'+line+'</span>';
+        line=rawLine='';
+      }
+    }
+  }
+  return html+(line?'<span class="sent'+(noWS(rawLine).length>c.long?' long':'')+'">'+line+'</span>':'');
 }
 
 function paint(a,raw){
@@ -295,9 +320,9 @@ function paint(a,raw){
   $('hl').innerHTML=renderHL(raw,a)||'<span class="muted">（本文なし）</span>';
   $('m-ttr').textContent=a.ttr.toFixed(2);
   $('vocab').innerHTML=a.top.length? a.top.map(([w,n])=>`<span>${esc(w)} <b>×${n}</b></span>`).join('') : '<span class="muted">頻出語なし</span>';
-  const rbBody=reduceExcess(bodyLines(raw)); const rChars=noWS(rbBody).length;
+  const rbBody=prose(reducedProse(bodyLines(raw))); const rChars=noWS(rbBody).length;
   const rCommas=(rbBody.match(/、/g)||[]).length; const rRate=rChars? rCommas/rChars*100:0;
-  window._reduced=reduceExcess(raw);
+  window._reduced=reducedProse(raw);
   $('r-n').textContent=a.commas-rCommas;
   $('r-from').textContent=a.commaPct.toFixed(2)+'%';
   $('r-to').textContent=rRate.toFixed(2)+'%';
@@ -305,7 +330,36 @@ function paint(a,raw){
 }
 
 function run(){const raw=$('src').value; if(!noWS(bodyLines(raw))){$('out').classList.add('hidden');return;} paint(analyze(raw),raw);}
-function save(raw){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({raw,c:{
+let lastLocal;
+try{lastLocal=JSON.parse(localStorage.getItem(STORAGE_KEY))}catch(_){}
+function storeEdit(value){
+  const key=STORAGE_KEY;
+  const rawSaved=localStorage.getItem(key);
+  let remote, conflict=false;
+  try{remote=JSON.parse(rawSaved)}catch(_){conflict=true}
+  const local=JSON.parse(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // Only apply changes made in this tab since its last local snapshot.
+  function merge(a,b,c){
+    if(same(b,a))return c;
+    if(same(c,a)||same(b,c))return b;
+    if([a,b,c].every(Array.isArray) && a.length===b.length && a.length===c.length)
+      return a.map((x,j)=>merge(x,b[j],c[j]));
+    if([a,b,c].every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      const out={...c};
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)]))
+        Object.defineProperty(out,k,{value:merge(a[k],b[k],c[k]),enumerable:true,configurable:true,writable:true});
+      return out;
+    }
+    conflict=true;
+    return b;
+  }
+  const result=remote==null?local:merge(lastLocal,local,remote);
+  if(conflict)localStorage.setItem(key+'.previous',rawSaved);
+  localStorage.setItem(key,JSON.stringify(result));
+  lastLocal=local;
+}
+function save(raw){try{storeEdit(JSON.stringify({raw,c:{
   target:$('cf-target').value,tol:$('cf-tol').value,max:$('cf-max').value,long:$('cf-long').value,pov:$('cf-pov').value}}));}catch(e){}}
 function load(){try{const d=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
   if(d.c){$('cf-target').value=d.c.target;$('cf-tol').value=d.c.tol;$('cf-max').value=d.c.max;$('cf-long').value=d.c.long;$('cf-pov').value=d.c.pov||'';}
@@ -319,13 +373,14 @@ const SAMPLE=`ぼくは、ゆっくりと、顔を、あげた。窓の外には
 $('run').onclick=run;
 $('sample').onclick=()=>{$('src').value=SAMPLE;run();};
 $('clear').onclick=()=>{$('src').value='';$('out').classList.add('hidden');save('');};
-$('src').addEventListener('input',()=>{clearTimeout(window._t);window._t=setTimeout(run,250);});
-['cf-target','cf-tol','cf-max','cf-long','cf-pov'].forEach(id=>$(id).addEventListener('input',()=>{clearTimeout(window._t);window._t=setTimeout(run,250);}));
-$('r-copy').onclick=async()=>{const t=window._reduced||$('src').value;try{await navigator.clipboard.writeText(t);$('r-msg').textContent='コピーした（'+t.length+'字・要見直し）';}catch(e){$('src').value=t;run();$('r-msg').textContent='クリップボード不可→本文欄に反映した';}setTimeout(()=>$('r-msg').textContent='',2800);};
+$('src').addEventListener('input',()=>{save($('src').value);clearTimeout(window._t);window._t=setTimeout(run,250);});
+['cf-target','cf-tol','cf-max','cf-long','cf-pov'].forEach(id=>$(id).addEventListener('input',()=>{save($('src').value);clearTimeout(window._t);window._t=setTimeout(run,250);}));
+$('r-copy').onclick=async()=>{const t=reducedProse($('src').value);try{await navigator.clipboard.writeText(t);$('r-msg').textContent='コピーした（'+t.length+'字・要見直し）';}catch(e){$('r-msg').textContent='クリップボード不可';}setTimeout(()=>$('r-msg').textContent='',2800);};
 $('share').onclick=()=>{const a=$('out').classList.contains('hidden')?null:analyze($('src').value);
   const t=a?`文体測りで測った: 文体Float ${a.score.toFixed(2)} / 読点率 ${a.commaPct.toFixed(1)}%`:'文体測り — 原稿の文体をFloatで測るツール';
   window.open('https://twitter.com/intent/tweet?text='+encodeURIComponent(t+' #全人類UX改善')+'&url='+encodeURIComponent('https://osakenpiro.github.io/buntai-hakari/'),'_blank');};
 load();
+lastLocal??={raw:$('src').value,c:{target:$('cf-target').value,tol:$('cf-tol').value,max:$('cf-max').value,long:$('cf-long').value,pov:$('cf-pov').value}};
 </script>
 </body>
 </html>

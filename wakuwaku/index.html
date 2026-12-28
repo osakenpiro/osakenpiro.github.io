@@ -281,7 +281,37 @@ function buildJHK(){
   const chs=plan.map((eps,n)=>newChapter(n,eps));
   return {version:1, title:"", charTarget:100000, chapters:chs};
 }
+let lastLocal;
+try{lastLocal=JSON.parse(localStorage.getItem(KEY))}catch(_){}
+function storeEdit(value){
+  const key=KEY;
+  const rawSaved=localStorage.getItem(key);
+  let remote, conflict=false;
+  try{remote=JSON.parse(rawSaved)}catch(_){conflict=true}
+  const local=JSON.parse(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // Only apply changes made in this tab since its last local snapshot.
+  function merge(a,b,c){
+    if(same(b,a))return c;
+    if(same(c,a)||same(b,c))return b;
+    if([a,b,c].every(Array.isArray) && a.length===b.length && a.length===c.length)
+      return a.map((x,j)=>merge(x,b[j],c[j]));
+    if([a,b,c].every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      const out={...c};
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)]))
+        Object.defineProperty(out,k,{value:merge(a[k],b[k],c[k]),enumerable:true,configurable:true,writable:true});
+      return out;
+    }
+    conflict=true;
+    return b;
+  }
+  const result=remote==null?local:merge(lastLocal,local,remote);
+  if(conflict)localStorage.setItem(key+'.previous',rawSaved);
+  localStorage.setItem(key,JSON.stringify(result));
+  lastLocal=local;
+}
 let state=load();
+lastLocal??=structuredClone(state);
 
 function load(){
   try{const s=JSON.parse(localStorage.getItem(KEY));
@@ -300,7 +330,7 @@ function normalize(s){
   return s;
 }
 function save(){
-  try{localStorage.setItem(KEY,JSON.stringify(state)); setSave("保存済 "+new Date().toLocaleTimeString("ja-JP"));}
+  try{storeEdit(JSON.stringify(state)); setSave("保存済 "+new Date().toLocaleTimeString("ja-JP"));}
   catch(e){setSave("保存に失敗（容量？）");}
 }
 function setSave(t){document.getElementById("savestate").textContent="この端末に自動保存中（localStorage）｜"+t;}
@@ -339,6 +369,10 @@ function buildDiag(c){
   if(d.blank) html+='<span class="tag mute">ビート未割当 '+d.blank+'枠</span>';
   html+='<span class="tag '+(d.full===d.content?"ok":"mute")+'">4ビート揃い '+d.full+'/'+d.content+'枠</span>';
   let hint;
+  if(d.noKiten===0 && c.episodes.some(e=>!e.seed && (e.logline||"").trim() && !e.beats[2])) {
+    el.innerHTML=html;
+    return el;
+  }
   if(d.noKiten===0) hint='転機は全枠にある。中だるみの芽は無い。';
   else if(d.noKiten>=Math.ceil(d.content/2)) hint='転機が薄い章。中だるみ候補——枠を割るか、転機を一つ足す。';
   else hint='縁が朱の枠に転機を一つ。無理なら隣へ畳む。';
@@ -350,7 +384,8 @@ function buildDiag(c){
 /* ---------- render ---------- */
 function updateMeter(){
   const t=totals();
-  const pct=t.ep?Math.round(t.fl/t.ep*100):0;
+  const rawPct=t.ep?t.fl/t.ep*100:0;
+  const pct=t.remaining && Math.round(rawPct)===100 ? Math.min(99.9,Math.round(rawPct*10)/10) : Math.round(rawPct);
   document.getElementById("pct").innerHTML=pct+'<small>% 充填</small>';
   document.getElementById("wallfill").style.width=pct+"%";
   const z=document.getElementById("zeig");

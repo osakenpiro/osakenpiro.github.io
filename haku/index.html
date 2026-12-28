@@ -69,7 +69,11 @@ header{text-align:center;margin-bottom:24px}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--surface-hi);border:1px solid var(--gold-edge);color:var(--fg-1);padding:10px 20px;border-radius:8px;font-size:.82rem;opacity:0;pointer-events:none;transition:all .25s;z-index:20}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 </style>
-</head>
+<style>
+.tempo input,.brush input[type=range],.transport>*{min-width:0}.tempo input{width:1px}.brush input[type=range]{width:1px}
+ @media(max-width:520px){.seqrow{grid-template-columns:29px repeat(16,minmax(0,1fr));gap:2px}.seq{min-width:0}.brush{gap:6px;flex-wrap:wrap}.tempo{flex-basis:100%}.btnbar{gap:5px}}
+ @media(max-width:375px){.wrap{padding-inline:8px}.stage{padding-inline:9px}.btnbar{padding:0}.btnbar>*{max-width:100%;white-space:normal}.btnbar .seg{flex-wrap:wrap}.seg>*{padding-inline:6px}}
+</style></head>
 <body>
 <canvas id="stars"></canvas>
 <div class="wrap">
@@ -155,10 +159,40 @@ var painting=false, paintVal=1;
 
 // audio
 var ac=null, master=null, isPlaying=false, current=0, nextTime=0, timer=null;
+var playheadRun=0;
 var LOOKAHEAD=25, AHEAD=0.12;
 
 function toast(m){var t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove("show");},1700);}
-function save(){try{localStorage.setItem(LS,encodeState({grid:grid,bpm:bpm,mode:mode}));}catch(e){}}
+let lastLocal;
+try{lastLocal=JSON.parse(localStorage.getItem(LS))}catch(_){}
+function storeEdit(value){
+  const key=LS;
+  const rawSaved=localStorage.getItem(key);
+  let remote, conflict=false;
+  try{remote=JSON.parse(rawSaved)}catch(_){conflict=true}
+  const local=JSON.parse(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // Only apply changes made in this tab since its last local snapshot.
+  function merge(a,b,c){
+    if(same(b,a))return c;
+    if(same(c,a)||same(b,c))return b;
+    if([a,b,c].every(Array.isArray) && a.length===b.length && a.length===c.length)
+      return a.map((x,j)=>merge(x,b[j],c[j]));
+    if([a,b,c].every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      const out={...c};
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)]))
+        Object.defineProperty(out,k,{value:merge(a[k],b[k],c[k]),enumerable:true,configurable:true,writable:true});
+      return out;
+    }
+    conflict=true;
+    return b;
+  }
+  const result=remote==null?local:merge(lastLocal,local,remote);
+  if(conflict)localStorage.setItem(key+'.previous',rawSaved);
+  localStorage.setItem(key,JSON.stringify(result));
+  lastLocal=local;
+}
+function save(){try{storeEdit(encodeState({grid:grid,bpm:bpm,mode:mode}));}catch(e){}}
 function load(){
   var src=null;
   if(location.hash.length>1){try{src=decodeURIComponent(escape(atob(decodeURIComponent(location.hash.slice(1)))));}catch(e){}}
@@ -210,7 +244,8 @@ function scheduleColumn(col,time){
     if(shouldTrigger(v,mode,Math.random())) playNote(freqs[i], gainFor(mode==="prob"?Math.max(v,0.6):v), time);
   }
   var delay=(time-ac.currentTime)*1000;
-  setTimeout(function(){drawPlayhead(col);}, Math.max(0,delay));
+  var scheduledRun=playheadRun;
+  setTimeout(function(){if(isPlaying && scheduledRun===playheadRun)drawPlayhead(col);}, Math.max(0,delay));
 }
 function playNote(freq,gain,time){
   var o=ac.createOscillator(),g=ac.createGain();
@@ -233,7 +268,7 @@ function drawPlayhead(col){
 function start(){
   if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=0.85;master.connect(ac.destination);}
   ac.resume&&ac.resume();
-  isPlaying=true;current=0;nextTime=ac.currentTime+0.05;$("#play").textContent="⏸";
+  playheadRun++;isPlaying=true;current=0;nextTime=ac.currentTime+0.05;$("#play").textContent="⏸";
   timer=setInterval(scheduler,LOOKAHEAD);
 }
 function stop(){

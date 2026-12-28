@@ -357,8 +357,10 @@ const ICS_WORKER_URL='https://koyomi-ics.kagami-osakenpiro.workers.dev';
 function emptyData(){ return { birthday:null, anniversaries:{}, events:{} }; }
 function loadData(){ try{ const raw=localStorage.getItem(LS_KEY); if(raw){ const o=JSON.parse(raw); return { birthday:o.birthday||null, anniversaries:o.anniversaries||{}, events:o.events||{} }; } }catch(e){ console.warn('load',e); } return null; }
 function payloadJSON(){ return JSON.stringify({ version:1, birthday:DATA.birthday, anniversaries:DATA.anniversaries, events:DATA.events }); }
-function saveData(){ try{ localStorage.setItem(LS_KEY, payloadJSON()); }
-  catch(e){ console.warn('save',e); showToast('⚠ 保存できませんでした（容量不足の可能性）。「JSON書き出し」でバックアップを推奨'); } }
+let lastSaved=null, volatile=false;
+try{lastSaved=localStorage.getItem(LS_KEY);}catch(_){volatile=true;}
+function saveData(){ try{ const raw=payloadJSON();localStorage.setItem(LS_KEY,raw);lastSaved=raw;volatile=false; }
+  catch(e){ volatile=true; setTimeout(()=>showToast('⚠ 保存できませんでした（容量不足の可能性）。「JSON書き出し」でバックアップを推奨'),0); } }
 let DATA = loadData();
 if(!DATA){ DATA = { birthday:null, anniversaries:Object.assign({},SAMPLE.anniversaries), events:JSON.parse(JSON.stringify(SAMPLE.events)) }; saveData(); }
 
@@ -1059,19 +1061,25 @@ function closeGallery(){ $('gallery').classList.remove('open'); }
     const untilNum = rrule.until ? ymdToNum(rrule.until) : null;
     const maxNum = maxYear * 10000 + 1231;
     const out = [];
-    let cur = startISO, i = 0;
-    const cap = Math.min(hardCap || 500, rrule.count || Infinity);
-    while (out.length < cap) {
+    let cur = startISO, i = 0, count = 0;
+    const cap = hardCap || 500;
+    while (out.length < cap && count < (rrule.count ?? Infinity)) {
       const n = ymdToNum(cur);
       if (untilNum && n > untilNum) break;
       if (n > maxNum) break;
       const y = Number(cur.slice(0, 4));
-      if (y >= minYear) out.push(cur);
+      // A skipped leap day or month-end is not an occurrence.
+      const valid = rrule.freq==='YEARLY' ? a0(cur).getDate()===Number(cur.slice(8))
+        : rrule.freq!=='MONTHLY' || cur.slice(8)===startISO.slice(8);
+      if(valid){
+        count++;
+        if(y>=minYear)out.push(cur);
+      }
       i++;
       cur = step(startISO, i * rrule.interval);
       if (i > 100000) break; // 安全弁
     }
-    return out.length ? out : [startISO];
+    return out;
   }
 
   // 生テキスト → VEVENT 配列（{summary,startISO,uid,rrule}）
@@ -1110,11 +1118,12 @@ function closeGallery(){ $('gallery').classList.remove('open'); }
       const title = (ev.summary || '(無題)').slice(0, 120);
       const dates = expandOccurrences(ev.startISO, ev.rrule, minYear, maxYear, hardCap);
       for (const d of dates) {
-        const key = (ev.uid || title) + '@' + d;
+        const uid = ev.uid || 'no-uid:' + title;
+        const key = uid + '@' + d;
         if (seen.has(key)) continue;
         seen.add(key);
         const type = ymdToNum(d) > todayNum ? 'future' : 'event';
-        out.push({ date: d, type, emoji: '📅', title, uid: ev.uid || null });
+        out.push({ date: d, type, emoji: '📅', title, uid });
       }
     }
     out.sort((a, b) => ymdToNum(a.date) - ymdToNum(b.date));
@@ -1164,13 +1173,31 @@ function removeEvent(ev){ for(const fy in DATA.events){ const a=DATA.events[fy],
   if(i>=0){ a.splice(i,1); if(!a.length) delete DATA.events[fy]; return true; } } return false; }
 async function saveEvent(){ const date=$('efDate').value, title=$('efTitleIn').value.trim();
   if(!date||!title){ alert('日付とタイトルは必須です'); return; }
-  const prev=editingKey; if(editingKey) removeEvent(editingKey);
+  const prev=editingKey;
   const obj={ date, type:$('efType').value, emoji:$('efEmoji').value.trim(), title, note:$('efNote').value.trim() };
+  if(prev&&prev.uid)obj.uid=prev.uid;
   if(efPhotoAction==='set' && efPendingBlob){ const id=newPhotoId(); try{ await idbPut(id,efPendingBlob); obj.img='idb:'+id; }catch(e){ alert('画像の保存に失敗しました（端末の空き容量が不足している可能性）'); } }
   else if(efPhotoAction==='clear'){ /* 写真なし */ }
   else { const img=$('efImg').value.trim();
     if(img){ if(!/^(https?:|data:image\/)/.test(img)){ alert('画像URLは https:// か data:image/ で始まる必要があります'); return; } obj.img=img; }
     else if(prev&&prev.img) obj.img=prev.img; }
+  let target=prev;
+  if(!volatile){
+    try{
+      const raw=localStorage.getItem(LS_KEY);
+      if(raw!==lastSaved){
+        const latest=loadData();
+        if(!latest){showToast('保存データが変わりました');return;}
+        if(prev){
+          const matches=(latest.events[parseDate(prev.date).fy]||[]).filter(x=>JSON.stringify(x)===JSON.stringify(prev));
+          if(matches.length!==1){showToast('他の画面で変更されました');return;}
+          target=matches[0];
+        }
+        DATA=latest;
+      }
+    }catch(_){volatile=true;}
+  }
+  if(target&&!removeEvent(target))return;
   const fy=parseDate(date).fy; (DATA.events[fy]=DATA.events[fy]||[]).push(obj);
   saveData(); efPendingBlob=null; efPhotoAction=null; closeEditForm(); goFY(fy); gcPhotos(); }
 function deleteEvent(){ if(editingKey&&confirm('このイベントを削除しますか？')){ removeEvent(editingKey); saveData(); closeEditForm(); render(); gcPhotos(); } }

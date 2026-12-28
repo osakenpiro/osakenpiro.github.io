@@ -431,6 +431,7 @@
   ::-webkit-scrollbar { width: 4px; }
   ::-webkit-scrollbar-track { background: var(--osk-void); }
   ::-webkit-scrollbar-thumb { background: var(--osk-debris-2); border-radius: 2px; }
+.option-row input[type=text]{min-width:0}
 </style>
 </head>
 <body>
@@ -592,10 +593,10 @@ function renderOptionRows() {
     row.className = "option-row";
     row.innerHTML = `
       <input type="text" placeholder="選択肢の名前" value="${escHtml(opt.label)}"
-             oninput="state.options[${i}].label = this.value; updateViz();">
+             oninput="state.options[${i}].label = this.value; saveAndUpdate();">
       <span class="weight-label">重み</span>
       <input type="number" min="0.1" max="100" step="0.1" value="${opt.weight}"
-             oninput="state.options[${i}].weight = Math.max(0.01, parseFloat(this.value)||1); updateViz();">
+             oninput="state.options[${i}].weight = Math.max(0.01, parseFloat(this.value)||1); saveAndUpdate();">
       <button class="btn-remove" onclick="removeOption(${i})">✕</button>
     `;
     list.appendChild(row);
@@ -739,6 +740,12 @@ function updateTauLabel() {
   }
 }
 
+function reflectTemperature(tau) {
+  const control=document.getElementById('tau-slider');
+  const fine=tau<0.05 || Math.abs(tau*20-Math.round(tau*20))>1e-7;
+  control.min=fine?'0.01':'0.05';control.step=fine?'0.01':'0.05';
+  control.value=Number(tau).toFixed(2);
+}
 function resetTau() {
   const tau = 3.0;
   state.tau = tau;
@@ -772,7 +779,7 @@ function startAnnealing() {
   // Set starting tau immediately
   const tau0 = tauStart;
   state.tau = tau0;
-  slider.value = tau0;
+  reflectTemperature(tau0);
   document.getElementById("tau-display").textContent = tau0.toFixed(2);
   updateViz();
   appendLog(`▶ 冷却開始 τ=${tau0.toFixed(2)} → ${tauEnd.toFixed(2)} (${steps}ステップ)`, true);
@@ -781,7 +788,7 @@ function startAnnealing() {
     step++;
     const tau = tauStart * Math.pow(ratio, step / steps);
     state.tau = tau;
-    slider.value = Math.min(tau, 6);
+    reflectTemperature(tau);
     document.getElementById("tau-display").textContent = tau.toFixed(2);
     updateViz();
     appendLog(`  ステップ ${step}/${steps}  τ=${tau.toFixed(3)}`, false);
@@ -832,7 +839,7 @@ function finalizeDecision() {
   const box = document.getElementById("decision-box");
   document.getElementById("decision-winner").textContent = winner.label;
   document.getElementById("decision-pct").textContent = `確率 ${pct}%  (τ=${state.tau.toFixed(2)})`;
-  box.style.display = "";
+  box.style.display = "block";
   document.getElementById("decision-hint").style.display = "none";
 }
 
@@ -856,8 +863,37 @@ function appendLog(msg, highlight) {
 /* ============================================================
    LOCALSTORAGE
    ============================================================ */
+let lastLocal;
+try{lastLocal=JSON.parse(localStorage.getItem("ondo_state"))}catch(_){}
+function storeEdit(value){
+  const key="ondo_state";
+  const rawSaved=localStorage.getItem(key);
+  let remote, conflict=false;
+  try{remote=JSON.parse(rawSaved)}catch(_){conflict=true}
+  const local=JSON.parse(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // Only apply changes made in this tab since its last local snapshot.
+  function merge(a,b,c){
+    if(same(b,a))return c;
+    if(same(c,a)||same(b,c))return b;
+    if([a,b,c].every(Array.isArray) && a.length===b.length && a.length===c.length)
+      return a.map((x,j)=>merge(x,b[j],c[j]));
+    if([a,b,c].every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      const out={...c};
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)]))
+        Object.defineProperty(out,k,{value:merge(a[k],b[k],c[k]),enumerable:true,configurable:true,writable:true});
+      return out;
+    }
+    conflict=true;
+    return b;
+  }
+  const result=remote==null?local:merge(lastLocal,local,remote);
+  if(conflict)localStorage.setItem(key+'.previous',rawSaved);
+  localStorage.setItem(key,JSON.stringify(result));
+  lastLocal=local;
+}
 function save() {
-  try { localStorage.setItem("ondo_state", JSON.stringify(state)); } catch(e) {}
+  try { storeEdit(JSON.stringify(state)); } catch(e) {}
 }
 
 function load() {
@@ -875,9 +911,11 @@ function load() {
    INIT
    ============================================================ */
 function init() {
+  document.getElementById('theme-input').addEventListener('input',saveAndUpdate);
   load();
+  lastLocal??=structuredClone(state);
   document.getElementById("theme-input").value = state.theme;
-  document.getElementById("tau-slider").value  = state.tau;
+  reflectTemperature(state.tau);
   document.getElementById("tau-display").textContent = state.tau.toFixed(2);
   renderOptionRows();
   updateViz();

@@ -71,8 +71,8 @@
   .sentence{color:var(--ink-dim);font-size:13.5px;margin-top:5px;min-height:1.4em}
 
   .bars{margin-top:16px;display:grid;gap:8px}
-  .bar-row{display:grid;grid-template-columns:74px 1fr 46px;align-items:center;gap:9px;font-size:12px}
-  .bar-row .nm{color:var(--ink-dim);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar-row{display:grid;grid-template-columns:minmax(74px,min(46%,12em)) minmax(28px,1fr) 46px;align-items:center;gap:9px;font-size:12px}
+  .bar-row .nm{color:var(--ink-dim);text-align:right;white-space:normal;overflow-wrap:anywhere}
   .track{height:9px;background:var(--void2);border-radius:6px;overflow:hidden;border:1px solid var(--line)}
   .fill{height:100%;border-radius:6px;transition:width .6s ease}
   .fill.a{background:linear-gradient(90deg,#5a6694,var(--poleA))}
@@ -355,7 +355,7 @@ function renderFactors(){
           <input type="range" class="cr" min="0" max="1" step="0.05" value="${f.conf}">
         </div>
       </div>`;
-    el.querySelector(".lab").addEventListener("input",e=>{f.label=e.target.value;});
+    el.querySelector(".lab").addEventListener("input",e=>{f.label=e.target.value;saveCurrent();});
     el.querySelector(".ta").addEventListener("click",()=>{f.pole="A";renderFactors();renderPend();});
     el.querySelector(".tb").addEventListener("click",()=>{f.pole="B";renderFactors();renderPend();});
     el.querySelector(".del").addEventListener("click",()=>{state.factors=state.factors.filter(x=>x.id!==f.id);renderFactors();renderPend();});
@@ -379,10 +379,46 @@ function renderPresets(){
 }
 
 /* ---------- persistence ---------- */
-function saveCurrent(){try{localStorage.setItem(CUR_KEY,JSON.stringify(state));}catch(e){}}
+let lastLocal;
+try{lastLocal=JSON.parse(localStorage.getItem(CUR_KEY))}catch(_){}
+function storeEdit(value){
+  const key=CUR_KEY;
+  const rawSaved=localStorage.getItem(key);
+  let remote, conflict=false;
+  try{remote=JSON.parse(rawSaved)}catch(_){conflict=true}
+  const local=JSON.parse(value);
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // Only apply changes made in this tab since its last local snapshot.
+  function merge(a,b,c){
+    if(same(b,a))return c;
+    if(same(c,a)||same(b,c))return b;
+    if([a,b,c].every(Array.isArray) && a.length===b.length && a.length===c.length)
+      return a.map((x,j)=>merge(x,b[j],c[j]));
+    if([a,b,c].every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      const out={...c};
+      for(const k of new Set([...Object.keys(a),...Object.keys(b)]))
+        Object.defineProperty(out,k,{value:merge(a[k],b[k],c[k]),enumerable:true,configurable:true,writable:true});
+      return out;
+    }
+    conflict=true;
+    return b;
+  }
+  const result=remote==null?local:merge(lastLocal,local,remote);
+  if(conflict)localStorage.setItem(key+'.previous',rawSaved);
+  localStorage.setItem(key,JSON.stringify(result));
+  lastLocal=local;
+}
+function saveCurrent(){try{storeEdit(JSON.stringify(state));}catch(e){}}
 function loadCurrent(){try{const s=JSON.parse(localStorage.getItem(CUR_KEY));if(s&&s.factors)state=s;}catch(e){}}
 function getRecs(){try{return JSON.parse(localStorage.getItem(REC_KEY)||"[]");}catch(e){return [];}}
-function setRecs(r){try{localStorage.setItem(REC_KEY,JSON.stringify(r));}catch(e){}}
+function setRecs(r){try{((key,value)=>{
+  const rawSaved=localStorage.getItem(key);
+  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+    localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
+    alert('読めない記録を退避しました。');
+  }
+  localStorage.setItem(key,value);
+})(REC_KEY,JSON.stringify(r));}catch(e){}}
 
 function saveRecord(){
   const c=compute();
@@ -504,6 +540,7 @@ $("share").addEventListener("click",async()=>{
   }
   if(state.factors.length===0){ state.factors=[newFactor("B"),newFactor("A")];
     state.factors[0].label=""; }
+  lastLocal??=structuredClone(state);
   renderPresets(); renderFactors(); renderPend(); renderHistory();
 })();
 </script>
