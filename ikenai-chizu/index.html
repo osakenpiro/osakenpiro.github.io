@@ -236,14 +236,17 @@ const endTouch = (e) => { if (e && touchId !== null && e.pointerId !== touchId) 
 cv.addEventListener('pointerup', endTouch); cv.addEventListener('pointercancel', endTouch);
 
 // ---- 保存（read-back verify） ----
+// 記録として読めるか（なし・空・null は「記録なし」で読める扱い）。読めないものは save() が消さずに退避する
+const readable = (raw) => { try { const v = JSON.parse(raw || 'null') ?? {}; return typeof v === 'object' && !Array.isArray(v) && ['laps', 'near', 'seen'].every((k) => v[k] == null || Number.isFinite(v[k])); } catch { return false; } };
 function save(obj) {
   try {
     const s = JSON.stringify(obj);
     for (let i = 0; i < 2; i++) { ((key,value)=>{
   const rawSaved=localStorage.getItem(key);
-  if(rawSaved!==null)try{JSON.parse(rawSaved)}catch(_){
+  if(!readable(rawSaved)){
     localStorage.setItem(key+'.damaged.'+Date.now(),rawSaved);
     alert('読めない記録を退避しました。');
+    window.dispatchEvent(new Event('blur'));   // 知らせの間に離した指・キーを取りこぼさない
   }
   localStorage.setItem(key,value);
 })(STORAGE_KEY, s); if (localStorage.getItem(STORAGE_KEY) === s) return { ok: true }; }   // 他タブ競合は1回だけやり直す
@@ -251,8 +254,8 @@ function save(obj) {
   } catch (e) { try { console.warn('save failed:', e); } catch (_) {} return { ok: false, reason: 'この端末では記録を残せません' }; }   // 理由の生文字列は画面に出さない
 }
 function load() {
-  for(let n=0;n<2;n++)try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'null')||{}}catch{}
-  return null;
+  let raw; try { raw = localStorage.getItem(STORAGE_KEY); } catch { return null; }   // null は保存そのものが使えないときだけ
+  try { return JSON.parse(raw || 'null') || {}; } catch { return {}; }               // 壊れた記録は「記録なし」から始め、save() へ進む
 }
 
 // ---- ゲーム本体 ----
